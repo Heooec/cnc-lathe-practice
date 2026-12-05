@@ -182,6 +182,41 @@ select, input[type=number] { font: inherit; padding: 5px 10px; border: 1px solid
 .dcard .meta { font-size: .82rem; color: var(--muted); }
 .badges { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
 
+/* 첫 화면: 과정 선택 (기능사 / 산업기사) — 밝은 캡슐색 카드 두 장 */
+.hx.choose { padding: 116px 0 150px; }
+.hx.choose .hx-in { grid-template-columns: minmax(0, 1fr); gap: 34px; }
+.hx.choose .hx-lead { margin-bottom: 0; max-width: 40em; }
+.hx.choose .leaf { z-index: 1; }   /* 잎은 카드 뒤로 */
+.courses { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px; }
+.course { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 24px 30px 26px; border-radius: 40px; background: linear-gradient(180deg, #f4faef 0%, #dcecd2 100%); color: var(--deep); text-decoration: none; box-shadow: 0 0 0 8px rgba(255, 255, 255, .12), 0 40px 70px -28px rgba(2, 58, 56, .75); transition: transform .2s, box-shadow .2s; }
+.course:hover { transform: translateY(-6px); box-shadow: 0 0 0 8px rgba(255, 255, 255, .22), 0 48px 80px -26px rgba(2, 58, 56, .85); }
+.course:focus-visible { outline-offset: 8px; }
+.course.last { box-shadow: 0 0 0 8px rgba(196, 229, 138, .55), 0 40px 70px -28px rgba(2, 58, 56, .75); }
+.course-last { position: absolute; top: 18px; right: 24px; z-index: 1; padding: 3px 12px; border-radius: var(--pill); background: var(--deep); color: var(--lime); font-size: .76rem; font-weight: 600; }
+.course-art { display: block; height: 128px; margin: 0 0 12px; padding: 12px 10px; border-radius: 28px; background: #fff; box-shadow: inset 0 0 0 1px rgba(2, 58, 56, .06); }
+.course-art svg { display: block; width: 100%; height: 100%; filter: drop-shadow(0 10px 9px rgba(2, 58, 56, .22)); }
+.course-kind { font-size: .76rem; font-weight: 600; letter-spacing: .08em; color: var(--forest); }
+.course h2 { font-size: clamp(1.25rem, 2.1vw, 1.65rem); letter-spacing: -.02em; margin: 0 0 6px; color: var(--deep); }
+.course-facts { margin: 0 0 18px; padding-left: 18px; font-size: .93rem; color: #33443c; }
+.course-facts li { margin: 3px 0; }
+.course-facts li::marker { color: var(--leaf); }
+.course-facts b { color: var(--deep); }
+.course-foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.course-prog { font-size: .88rem; color: #3d4a44; }
+.course-prog b { font-size: 1.1rem; color: var(--deep); }
+.course .btn.primary { background: var(--grad-dark); color: #fff; }
+.course:hover .btn.primary { box-shadow: 0 10px 20px -10px rgba(2, 58, 56, .9); }
+/* 과정 목록 첫 화면의 '과정 선택' 돌아가기 */
+.hx-back { display: inline-flex; align-items: center; margin-bottom: 20px; padding: 5px 15px; border-radius: var(--pill); border: 1px solid rgba(255, 255, 255, .4); background: rgba(255, 255, 255, .08); color: #fff; text-decoration: none; font-size: .88rem; }
+.hx-back:hover { background: rgba(255, 255, 255, .18); border-color: #fff; }
+/* 과정 비교 표 */
+.ctable-wrap { padding: 6px 20px; overflow-x: auto; }
+.ctable { min-width: 520px; font-size: .93rem; word-break: keep-all; }
+.ctable th, .ctable td { padding: 11px 10px; }
+.ctable thead th { color: var(--brand); font-weight: 600; }
+.ctable tbody th { width: 128px; }
+.ctable tbody tr:last-child th, .ctable tbody tr:last-child td { border-bottom: 0; }
+
 /* 도면 페이지 */
 .dhead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
 .dhead h1 { margin: 0; }
@@ -358,6 +393,16 @@ details summary { cursor: pointer; color: var(--brand); }
   .wave { --wave-h: 90px; }
   .leaf.l1 { width: 80px; height: 80px; left: 4vw; bottom: 30px; }
   .leaf.l3 { display: none; }
+  .hx.choose { padding: 90px 0 110px; }
+  .hx.choose .hx-in { gap: 22px; }
+  .courses { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .course { padding: 20px 20px 22px; border-radius: 30px; }
+  .course-art { height: 96px; border-radius: 22px; padding: 8px; }
+  .course-last { top: 14px; right: 16px; }
+  .ctable-wrap { padding: 4px 12px; }
+  .ctable { min-width: 0; font-size: .86rem; }
+  .ctable th, .ctable td { padding: 9px 6px; }
+  .ctable tbody th { width: 4.6em; white-space: normal; }
 }
 @media (max-width: 760px) {
   body { font-size: 14.5px; }
@@ -396,4 +441,4 @@ details summary { cursor: pointer; color: var(--brand); }
   .simbar h1 { width: 100%; }
 }
 @media (min-width: 761px) { .kp-toggle { display: none; } }
-@media (max-width: 420px) { .brand-x { display: none; } }
+@media (max-width: 420px) { .brand-x, .nav-x { display: none; } .nav { gap: 2px; } .nav a { padding: 6px 9px; } }

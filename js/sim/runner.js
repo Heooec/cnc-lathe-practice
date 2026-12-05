@@ -12,13 +12,14 @@ export function compile(text) {
   return interpret(parseProgram(text || ''));
 }
 
-// 1차 세팅 소재: 끝면 가공 여유 face1 만큼 Z+ 로 나와 있음
+// 1차 세팅 소재: 끝면 가공 여유 face1 만큼 Z+ 로 나와 있음 (소재 크기는 과정마다: dwg.stock)
 export function stockFor(dwg, side) {
+  const S = dwg.stock || STOCK;
   const m = new Material();
   const fr = frameOf(side, dwg.L);
-  const xe = fr.zToX(STOCK.face1);
-  const xo = side === 'A' ? xe - STOCK.len : xe + STOCK.len;
-  m.setStock(Math.min(xe, xo), Math.max(xe, xo), STOCK.dia / 2);
+  const xe = fr.zToX(S.face1);
+  const xo = side === 'A' ? xe - S.len : xe + S.len;
+  m.setStock(Math.min(xe, xo), Math.max(xe, xo), S.dia / 2);
   return m;
 }
 

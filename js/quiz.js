@@ -28,16 +28,20 @@ function drawingQuestions(d) {
   const qs = [];
   const L = d.L;
   const segs = d.part1.segs;
+  const S = d.stock || { len: 100, dia: 50, face1: 1 };
+  const P = d.part2 ? '부품①' : '부품';          // 산업기사는 축 부품 1개
   const dmax = 2 * Math.max(...segs.flatMap((s) => s.p.map((p) => p[1])));
-  qs.push(mc('부품①의 전체 길이는 몇 mm 입니까?', `${nf(L)} mm`, [`${nf(L - 2)} mm`, `${nf(L + 2)} mm`, `${nf(L - 5)} mm`, `${nf(d.asmTotal)} mm`],
-    `부품①의 전체 길이는 ${nf(L)} mm 입니다. 소재(φ50×100)의 양쪽 끝면을 가공해 길이를 맞춥니다.`, '치수'));
-  qs.push(mc('부품①에서 가장 큰 지름(머리부)은?', `φ${nf(dmax)}`, [`φ50`, `φ${nf(dmax - 2)}`, `φ${nf(dmax - 4)}`],
-    `가장 큰 지름은 φ${nf(dmax)} 입니다. 소재 φ50 에서 반경 ${nf((50 - dmax) / 2)} mm 를 깎습니다.`, '치수'));
+  const lenWrong = [`${nf(L - 2)} mm`, `${nf(L + 2)} mm`, `${nf(L - 5)} mm`];
+  if (d.asmTotal) lenWrong.push(`${nf(d.asmTotal)} mm`); else lenWrong.unshift(`${nf(S.len)} mm`);
+  qs.push(mc(`${P}의 전체 길이는 몇 mm 입니까?`, `${nf(L)} mm`, lenWrong,
+    `${P}의 전체 길이는 ${nf(L)} mm 입니다. 소재(φ${S.dia}×${S.len})의 양쪽 끝면을 가공해 길이를 맞춥니다.`, '치수'));
+  qs.push(mc(`${P}에서 가장 큰 지름(머리부)은?`, `φ${nf(dmax)}`, [`φ${S.dia}`, `φ${nf(dmax - 2)}`, `φ${nf(dmax - 4)}`, `φ${nf(dmax + 1)}`],
+    `가장 큰 지름은 φ${nf(dmax)} 입니다. 소재 φ${S.dia} 에서 반경 ${nf((S.dia - dmax) / 2)} mm 를 깎습니다.`, '치수'));
 
   const t = (d.part1.threads || [])[0];
   if (t) {
     const alt = t.p === 1.5 ? 2 : 1.5;
-    qs.push(mc('부품①의 수나사 규격(호칭 지름 × 피치)은?', `M${t.d}×${t.p}`, [`M${t.d}×${alt}`, `M${t.d - 2}×${t.p}`, `M${t.d + 2}×${alt}`, `M${t.d}×1`],
+    qs.push(mc(`${P}의 수나사 규격(호칭 지름 × 피치)은?`, `M${t.d}×${t.p}`, [`M${t.d}×${alt}`, `M${t.d - 2}×${t.p}`, `M${t.d + 2}×${alt}`, `M${t.d}×1`],
       `수나사는 M${t.d}×${t.p} 입니다. 호칭 지름 ${t.d}mm, 피치 ${t.p}mm 의 미터 가는 나사입니다.`, '나사'));
     qs.push(mc('수나사부의 길이(완전 나사부 + 모따기 포함 구간)는?', `${nf(t.x1 - t.x0)} mm`, [`${nf(t.x1 - t.x0 + 3)} mm`, `${nf(t.x1 - t.x0 - 2)} mm`, `${nf(t.x1 - t.x0 + 5)} mm`],
       `나사 구간은 도면 기준 x ${nf(t.x0)} ~ ${nf(t.x1)} 로 길이 ${nf(t.x1 - t.x0)} mm 입니다.`, '나사'));
@@ -56,7 +60,15 @@ function drawingQuestions(d) {
       [zf(t.x0), zf(-(L - t.x1)), zf(-(t.x1 - t.x0))],
       `도면 기준 x${nf(t.x0)} 은 나사쪽 끝(x${nf(L)})에서 ${nf(L - t.x0)} mm 떨어져 있으므로 ${zf(t.x0 - L)} 입니다.`, '좌표'));
   }
-  const gA = (d.grooves || []).find((g) => g.side === 'A');
+  // 나사 끝 도피 홈 = 나사 시작 위치(x0)에 붙은 나사쪽 홈
+  const gAs = (d.grooves || []).filter((g) => g.side === 'A');
+  const gA = gAs.find((g) => t && Math.abs(g.x1 - t.x0) < 1e-6) || gAs[0];
+  const gM = gAs.find((g) => g !== gA);
+  if (gM) {
+    const w = nf(gM.x1 - gM.x0);
+    qs.push(mc(`x ${nf(gM.x0)}~${nf(gM.x1)} 에 있는 홈(폭 ${w})의 바닥 지름은?`, `φ${nf(gM.d)}`, [`φ${nf(gM.d + 2)}`, `φ${nf(gM.d - 2)}`, `φ${nf(gM.d + 4)}`],
+      `도면에 "${w}/φ${nf(gM.d)}" 처럼 폭/바닥 지름으로 적혀 있습니다. 폭 3mm 홈 바이트로 G75 를 써서 ${+w > 3 ? 'Z 방향으로 옮겨 가며 ' : ''}가공합니다.`, '홈'));
+  }
   if (gA) {
     const w = nf(gA.x1 - gA.x0);
     qs.push(mc('나사 끝의 도피 홈(언더컷) 치수(지름 × 폭)는?', `φ${nf(gA.d)} × ${w}`, [`φ${nf(gA.d + 2)} × ${w}`, `φ${nf(gA.d)} × ${nf(+w + 1)}`, `φ${nf(gA.d - 2)} × 3`],
@@ -80,17 +92,31 @@ function drawingQuestions(d) {
     qs.push(mc(`x ${nf(tap.x0)}~${nf(tap.x1)} 테이퍼의 양 끝 지름은?`, `φ${nf(tap.d0)} → φ${nf(tap.d1)}`, [`φ${nf(tap.d0 + 2)} → φ${nf(tap.d1)}`, `φ${nf(tap.d0)} → φ${nf(tap.d1 + 2)}`, `φ${nf(tap.d1)} → φ${nf(tap.d1)}`],
       `테이퍼는 φ${nf(tap.d0)} 에서 φ${nf(tap.d1)} 로 변합니다. G01 로 X, Z 를 동시에 지령합니다.`, '치수'));
   }
-  const face2 = 99 - L;
-  qs.push(mc(`소재 φ50×100 에서 1차 가공 때 끝면을 1mm 깎았다면, 2차 가공(반대쪽)에서 깎을 끝면 여유는?`, `${nf(face2)} mm`, [`${nf(100 - L)} mm`, `${nf((100 - L) / 2)} mm`, '1 mm'],
-    `100 − 1 − ${nf(L)} = ${nf(face2)} mm 입니다. 여유가 크면 G94 단면 사이클로 여러 번 나누어 깎습니다.`, '공정'));
-  const k = (d.part2.knurls || [])[0];
+  const face2 = S.len - S.face1 - L;
+  qs.push(mc(`소재 φ${S.dia}×${S.len} 에서 1차 가공 때 끝면을 ${nf(S.face1)}mm 깎았다면, 2차 가공(반대쪽)에서 깎을 끝면 여유는?`, `${nf(face2)} mm`,
+    [`${nf(S.len - L)} mm`, `${nf((S.len - L) / 2 + 0.5)} mm`, `${nf(face2 + 1)} mm`, '0 mm'],
+    `${S.len} − ${nf(S.face1)} − ${nf(L)} = ${nf(face2)} mm 입니다. 여유가 크면 G94 단면 사이클로 여러 번 나누어 깎습니다.`, '공정'));
+  // 산업기사: 수나사 공차표, 참고 치수
+  const tt = d.threadTable;
+  if (t && tt) {
+    const lo = (tt.od + tt.odTol).toFixed(3);
+    qs.push(mc(`도면의 나사 공차표에서 M${t.d}×${t.p} 수나사 외경의 허용 범위는?`, `φ${lo} ~ φ${tt.od.toFixed(3)}`,
+      [`φ${tt.od.toFixed(3)} ~ φ${(tt.od + 0.28).toFixed(3)}`, `φ${(tt.pd + tt.pdTol).toFixed(3)} ~ φ${tt.pd.toFixed(3)}`, `φ${t.d - 0.28} ~ φ${t.d}`],
+      `공차표의 외경은 ${tt.od.toFixed(3)} (0 / ${tt.odTol}) 이므로 φ${lo} ~ φ${tt.od.toFixed(3)} 입니다. 모범 프로그램은 φ${(t.d - 0.15).toFixed(2)} 로 가공합니다. 유효경 ${tt.pd.toFixed(3)} (0 / ${tt.pdTol}) 은 나사 게이지로 확인합니다.`, '나사표'));
+    qs.push(mc(`머리부 지름이 (φ${nf(dmax)}) 처럼 괄호 안에 적힌 이유는?`, '참고 치수 (다른 치수로 정해지므로 검사하지 않음)',
+      ['가장 중요한 치수', '공차가 ±0.1 인 치수', '나중에 가공하는 치수'],
+      '괄호 안의 치수는 참고 치수입니다. 소재를 다듬는 정도의 치수라서 공차 검사를 하지 않습니다. (채점은 이 사이트 기준 ±0.05 로 형상만 비교)', '치수'));
+  }
+  const k = ((d.part2 && d.part2.knurls) || [])[0];
   if (k) {
     const other = k.type === '빗줄형' ? '바른줄형' : '빗줄형';
     qs.push(mc('부품②의 널링 종류와 모듈은?', `${k.type}, m${k.m}`, [`${other}, m${k.m}`, `${k.type}, m${k.m === 0.3 ? 0.5 : 0.3}`, `${other}, m0.2`],
       `부품②에는 ${k.type} 널링 m${k.m} 이 φ${nf(k.d)} 부분에 있습니다.`, '부품②'));
   }
-  qs.push(mc('조립 상태의 전체 길이는?', `${nf(d.asmTotal)} mm`, [`${nf(L)} mm`, `${nf(d.asmTotal + 3)} mm`, `${nf(d.asmTotal - 4)} mm`],
-    `부품②가 부품①의 x${nf(d.asmX)} 위치부터 끼워져 전체 길이가 ${nf(d.asmTotal)} mm 가 됩니다.`, '조립'));
+  if (d.asmTotal) {
+    qs.push(mc('조립 상태의 전체 길이는?', `${nf(d.asmTotal)} mm`, [`${nf(L)} mm`, `${nf(d.asmTotal + 3)} mm`, `${nf(d.asmTotal - 4)} mm`],
+      `부품②가 부품①의 x${nf(d.asmX)} 위치부터 끼워져 전체 길이가 ${nf(d.asmTotal)} mm 가 됩니다.`, '조립'));
+  }
   return qs;
 }
 
@@ -139,7 +165,7 @@ export function mountQuiz(host, d, { onFinish, onQuestion } = {}) {
       host.innerHTML = `<div class="quiz-end card">
         <h3>결과: ${score} / ${qs.length} (${pct}점)</h3>
         <p>${pct >= 80 ? '잘했습니다! 이제 프로그램을 작성해 보세요.' : '틀린 문제의 해설을 다시 읽고 도면을 확인해 보세요.'}</p>
-        <div class="row"><button class="btn" data-a="again">다시 풀기</button><a class="btn primary" href="#/sim/${d.no}">프로그램 작성하러 가기 →</a></div></div>`;
+        <div class="row"><button class="btn" data-a="again">다시 풀기</button><a class="btn primary" href="${d.base || '#/'}sim/${d.no}">프로그램 작성하러 가기 →</a></div></div>`;
       host.querySelector('[data-a=again]').onclick = () => { qs = buildQuiz(d); i = 0; score = 0; render(); };
       onFinish && onFinish(score, qs.length);
       return;

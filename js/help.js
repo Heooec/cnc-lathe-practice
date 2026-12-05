@@ -3,7 +3,9 @@ import { STOCK } from './data/drawings.js';
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-export function helpHtml(sample) {
+export function helpHtml(sample, c = { id: 'gn', short: '기능사', stock: STOCK }, other = null) {
+  const S = c.stock || STOCK;
+  const t0 = ((sample && sample.part1.threads) || [])[0] || { d: 28 };
   const G = [
     ['G00', '급속 위치 결정', '<code>G00 X52. Z2.;</code> 절삭하지 않는 이동. 공작물에 닿으면 충돌 알람.'],
     ['G01', '직선 절삭', '<code>G01 X30. Z-20. F0.2;</code> F 는 회전당 이송(mm/rev).'],
@@ -45,15 +47,16 @@ export function helpHtml(sample) {
   </nav>
   <div>
   <section class="card" id="h-coord"><h2>좌표계와 원점</h2>
+    <p class="small muted">이 도움말의 소재·예시 프로그램은 <b>${c.short}</b> 기준입니다.${other ? ` <a href="${other.help}">${other.short} 기준으로 보기</a>` : ''}</p>
     <ul>
       <li>X 는 <b>지름값</b>, Z 는 길이 방향. 척 쪽이 −Z, 끝면 쪽이 +Z 입니다.</li>
       <li>원점 X0 Z0 = <b>가공하는 쪽 끝면의 중심</b> (공구 보정 방식). 공작물 바깥(오른쪽)은 Z+.</li>
-      <li>1차 가공 때 소재 φ${STOCK.dia}×${STOCK.len} 의 끝면은 <code>Z${STOCK.face1}.</code> 에 있습니다 → 끝면을 Z0 까지 깎습니다.</li>
-      <li>2차 가공은 공작물을 뒤집어 물립니다. 끝면 여유 = ${STOCK.len} − ${STOCK.face1} − L 이므로 끝면이 Z+(여유) 에 있습니다.</li>
+      <li>1차 가공 때 소재 φ${S.dia}×${S.len} 의 끝면은 <code>Z${S.face1}.</code> 에 있습니다 → 끝면을 Z0 까지 깎습니다.</li>
+      <li>2차 가공은 공작물을 뒤집어 물립니다. 끝면 여유 = ${S.len} − ${S.face1} − L${sample.L ? ` = ${+(S.len - S.face1 - sample.L).toFixed(3)}` : ''} 이므로 끝면이 Z+(여유) 에 있습니다.</li>
       <li>도면 위치 x(머리쪽 끝면 0) ↔ 좌표: 나사쪽 가공 Z = x − L, 머리쪽 가공 Z = −x.</li>
     </ul></section>
 
-  <section class="card" id="h-flow"><h2>프로그램 순서 (예: 도면 ${sample.no}, 머리쪽 먼저 → 2차 나사쪽 가공)</h2>
+  <section class="card" id="h-flow"><h2>프로그램 순서 (예: ${sample.name || '도면 ' + sample.no}, 머리쪽 먼저 → 2차 나사쪽 가공)</h2>
     <p class="small muted">공구 교환 전에는 <code>G28 U0. W0.</code> 로 원점 복귀합니다. 각 공구마다 회전수·절삭유를 다시 지령합니다.</p>
     <pre>${esc(prog)}</pre></section>
 
@@ -63,7 +66,7 @@ export function helpHtml(sample) {
 
   <section class="card" id="h-m"><h2>M코드 · T · S · F</h2>
     <table class="gtable"><tbody>${M.map(([c, n]) => `<tr><td>${c}</td><td>${n}</td></tr>`).join('')}
-      <tr><td>T0101</td><td>앞 2자리 공구 번호, 뒤 2자리 보정 번호. T01 외경 황삭, T03 외경 정삭, T05 홈 바이트(폭 ${STOCK.grooveW}), T07 나사 바이트</td></tr>
+      <tr><td>T0101</td><td>앞 2자리 공구 번호, 뒤 2자리 보정 번호. T01 외경 황삭, T03 외경 정삭, T05 홈 바이트(폭 ${S.grooveW}), T07 나사 바이트</td></tr>
       <tr><td>S</td><td>G96 이면 절삭속도(m/min), G97 이면 회전수(rpm), G50 이면 최고 회전수</td></tr>
       <tr><td>F</td><td>회전당 이송(mm/rev). 나사에서는 리드(=피치)</td></tr>
       <tr><td>소수점</td><td><b>X52</b> 처럼 소수점이 없으면 0.052mm 로 해석됩니다! 길이 값에는 반드시 <b>X52.</b> 처럼 소수점. 반대로 G75·G76 의 P, Q 는 소수점 없이 ㎛ 단위.</td></tr>
@@ -82,10 +85,10 @@ G70 P10 Q100;                     (정삭: 같은 형상을 정삭 공구로)</p
     <ul>
       <li>형상은 끝면에서 척 쪽(−Z)으로만 진행해야 합니다.</li>
       <li><b>Type I</b>: 지름이 계속 커지는 형상. <b>Type II</b>: 오목한 원호나 홈처럼 지름이 다시 작아지는 곳이 있으면 첫 블록을 <code>N10 G00 X0. W0.;</code> 처럼 Z(W) 를 함께 씁니다. 이때 <b>W(정삭 여유)는 0</b> 으로 해야 포켓 벽을 파고들지 않습니다.</li>
-      <li>나사부 바깥지름은 호칭보다 0.1~0.2 작게 (예: M28 → X27.85), 나사 끝 도피 홈은 G71 에서는 건너뛰고(이어서 그리기) G75 로 따로 가공합니다.</li>
+      <li>나사부 바깥지름은 호칭보다 0.1~0.2 작게 (예: M${t0.d} → X${(t0.d - 0.15).toFixed(2)}), 나사 끝 도피 홈은 G71 에서는 건너뛰고(이어서 그리기) G75 로 따로 가공합니다.</li>
     </ul></section>
 
-  <section class="card" id="h-g75"><h2>G75 홈 가공 (홈 바이트 폭 ${STOCK.grooveW}mm)</h2>
+  <section class="card" id="h-g75"><h2>G75 홈 가공 (홈 바이트 폭 ${S.grooveW}mm)</h2>
 <pre>G00 X60. Z-33.;      (기준점 = 척 쪽 날. 폭은 +Z 쪽으로 3mm)
 X29.85;              (홈 위 시작점)
 G75 R0.5;            (도피량)
@@ -114,8 +117,8 @@ G76 X26.16 Z-30. P920 Q350 F1.5;  (X=골지름, Z=나사 끝, P=나사산 높이
     <ul>
       <li>알람 없이 M30 까지 실행, 전체 길이 L ±0.05.</li>
       <li>모든 지름·홈·모따기·원호·테이퍼: 지름 ±0.05 (0.05mm 간격으로 전체 형상 비교).</li>
-      <li>나사부 바깥지름: 호칭 −0.3 ~ +0.02. 나사: 피치 일치, 골지름 d−1.4P ~ d−1.1P, 나사 구간을 모두 가공.</li>
-      <li>점수 = 통과 항목 비율. 모든 항목 통과 = 정답. 부품②(널링)는 범용 선반 가공이라 채점하지 않습니다.</li>
+      <li>나사부 바깥지름: ${c.id === 'gn' ? '호칭 −0.3 ~ +0.02' : '도면의 나사 공차표 범위 (M16×2: 15.682 ~ 15.962)'}. 나사: 피치 일치, 골지름 d−1.4P ~ d−1.1P, 나사 구간을 모두 가공.</li>
+      <li>점수 = 통과 항목 비율. 모든 항목 통과 = 정답.${c.id === 'gn' ? ' 부품②(널링)는 범용 선반 가공이라 채점하지 않습니다.' : ' 나사 바깥지름은 공차표 안쪽인 φ15.85 정도로 가공하면 됩니다.'}</li>
     </ul></section>
 
   <section class="card" id="h-err"><h2>자주 하는 실수</h2>

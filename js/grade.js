@@ -17,6 +17,13 @@ export function gradeJob(dwg, job) {
   const walls = wallXs(dwg.part1.segs);
   const L = dwg.L;
   const thrSpecs = dwg.part1.threads || [];
+  // 나사 바깥지름 허용: 산업기사는 도면의 나사 공차표(예: M16×2 외경 15.962, 0/−0.28), 기능사는 호칭 −0.3 ~ +0.02
+  //   (호칭 기준 차이로 적용 → 나사 끝 모따기 구간에서도 같은 폭)
+  const tt = dwg.threadTable, tn = (thrSpecs[0] || {}).d;
+  const under = tt ? tn - (tt.od + tt.odTol) : THR_UNDER, over = tt ? tt.od - tn : THR_OVER;
+  const thrLo = (dt) => dt - under;
+  const thrHi = (dt) => dt + over;
+  const thrTxt = (dt) => (tt ? `${thrLo(dt).toFixed(3)} ~ ${thrHi(dt).toFixed(3)}` : `${f2(thrLo(dt))} ~ ${f2(thrHi(dt))}`);
   const inThread = (x) => thrSpecs.some((t) => x >= t.x0 - 1e-9 && x <= t.x1 + 1e-9);
   const nearWall = (x) => walls.some((w) => Math.abs(x - w) <= WALL_SKIP) || x <= WALL_SKIP || x >= L - WALL_SKIP;
 
@@ -25,7 +32,7 @@ export function gradeJob(dwg, job) {
     const rt = R(x), ra = mat.radiusAt(x);
     if (inThread(x)) {
       const d = 2 * ra, dt = 2 * rt;
-      return { rt, ra, ok: d >= dt - THR_UNDER - 1e-6 && d <= dt + THR_OVER + 1e-6, err: ra - rt, thr: true };
+      return { rt, ra, ok: d >= thrLo(dt) - 1e-6 && d <= thrHi(dt) + 1e-6, err: ra - rt, thr: true };
     }
     return { rt, ra, ok: Math.abs(ra - rt) <= TOL_R + 1e-6, err: ra - rt };
   };
@@ -86,8 +93,8 @@ export function gradeJob(dwg, job) {
       items.push({
         group: g ? '홈' : thr ? '나사 바깥지름' : '지름',
         label: g ? `홈 φ${f.d} × 폭 ${r2(f.x1 - f.x0)}` : `φ${f.d}`,
-        pos, target: thr ? `${f2(f.d - THR_UNDER)} ~ ${f2(f.d + THR_OVER)}` : `${f.d}`,
-        measured: f2(dMeas), ok,
+        pos, target: thr ? thrTxt(f.d) : `${f.d}`,
+        measured: thr && tt ? dMeas.toFixed(3) : f2(dMeas), ok,
       });
     } else if (f.kind === 'taper') {
       const j0 = judge(f.x0 + 0.05), j1 = judge(f.x1 - 0.05);

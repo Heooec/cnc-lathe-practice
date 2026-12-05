@@ -1,18 +1,29 @@
 // 도면 이미지 보기: 드래그로 이동, 휠·두 손가락으로 확대, 영역 바로가기 버튼
-// 공개도면 30장은 배치가 같다(위: 조립도, 가운데: 부품①·②, 아래: 주서) — 좌표는 1587×2245 이미지 기준
-export const DWG_AREAS = {
-  p1: { label: '부품①', r: [20, 815, 1060, 1610] },
-  p2: { label: '부품②', r: [800, 815, 1587, 1610] },
-  asm: { label: '조립도', r: [100, 300, 1500, 960] },
-  note: { label: '주서', r: [440, 1660, 1180, 2080] },
-  all: { label: '전체', r: [0, 0, 1587, 2245] },
+// 좌표는 1587×2245 이미지 기준
+// 기능사 공개도면 30장(위: 조립도, 가운데: 부품①·②, 아래: 주서) / 산업기사 20장(가운데: 축, 아래: 주서·나사 공차표)
+export const AREA_SETS = {
+  gn: {
+    p1: { label: '부품①', r: [20, 815, 1060, 1610] },
+    p2: { label: '부품②', r: [800, 815, 1587, 1610] },
+    asm: { label: '조립도', r: [100, 300, 1500, 960] },
+    note: { label: '주서', r: [440, 1660, 1180, 2080] },
+    all: { label: '전체', r: [0, 0, 1587, 2245] },
+  },
+  sg: {
+    part: { label: '도면', r: [150, 760, 1500, 1660] },
+    note: { label: '주서·나사표', r: [60, 1720, 1530, 1990] },
+    all: { label: '전체', r: [0, 0, 1587, 2245] },
+  },
 };
+export const DWG_AREAS = AREA_SETS.gn;
 const BASE_W = 1587;
 
-export function mountDwgViewer(host, src, { alt = '', area = 'p1', foldable = false } = {}) {
+export function mountDwgViewer(host, src, { alt = '', areas = 'gn', area = 'p1', foldable = false } = {}) {
+  const AREAS = typeof areas === 'string' ? AREA_SETS[areas] : areas;
+  if (!(area in AREAS)) area = Object.keys(AREAS)[0];
   host.innerHTML = `<div class="dv">
     <div class="dv-bar">
-      ${Object.entries(DWG_AREAS).map(([k, a]) => `<button class="btn sm" data-area="${k}">${a.label}</button>`).join('')}
+      ${Object.entries(AREAS).map(([k, a]) => `<button class="btn sm" data-area="${k}">${a.label}</button>`).join('')}
       <span class="dv-sp"></span>
       <button class="btn sm icon" data-zoom="-1" title="축소" aria-label="축소">−</button>
       <button class="btn sm icon" data-zoom="1" title="확대" aria-label="확대">+</button>
@@ -48,7 +59,7 @@ export function mountDwgViewer(host, src, { alt = '', area = 'p1', foldable = fa
   const mark = () => root.querySelectorAll('[data-area]').forEach((b) => b.classList.toggle('on', b.dataset.area === cur && !moved));
 
   const show = (k, anim = true) => {
-    const a = DWG_AREAS[k] || DWG_AREAS.p1;
+    const a = AREAS[k] || AREAS[Object.keys(AREAS)[0]];
     const f = nw / BASE_W;
     const [x0, y0, x1, y1] = a.r.map((v) => v * f);
     const [pw, ph] = size();
@@ -168,7 +179,7 @@ export function mountDwgViewer(host, src, { alt = '', area = 'p1', foldable = fa
     },
     setView(v) {
       if (!v) return;
-      cur = v.cur in DWG_AREAS ? v.cur : cur;
+      cur = v.cur in AREAS ? v.cur : cur;
       if (!v.moved) { show(cur, false); return; }
       const [pw, ph] = size();
       s = v.k * nw / BASE_W;

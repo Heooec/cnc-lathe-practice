@@ -213,7 +213,8 @@ export function interpret(parsed) {
       let prev = null;
       for (const s of segs.slice(1)) {
         for (const p of segSample(s, 0.05)) {
-          if (prev != null && p.r < prev - 1e-6) {
+          // 허용 0.001 (최소 지령 단위): 반올림한 원호 끝점 때문에 생기는 아주 작은 오목(0.00001mm 정도)은 무시
+          if (prev != null && p.r < prev - 1e-3) {
             throw new Alarm(s.line, 'G71 Type I 형상은 지름이 계속 커져야 합니다. 오목한 부분(원호·홈)이 있으면 Type II (첫 블록에 X와 Z(W0.)를 함께 지령)를 쓰세요.');
           }
           prev = p.r;
@@ -617,7 +618,10 @@ export function interpret(parsed) {
       const xc = major - 2 * dn;
       rapid(b.line, xc, S.z, 'G76');
       thread(b.line, xc, t.z, lead, 'G76');
+      const n0 = moves.length;
       rapid(b.line, S.x, t.z, 'G76');
+      // 나사 끝에서 X 로 빠지는 이동: 시뮬레이터가 '자기 나사 홈 안에서 빠짐'과 '단차에 부딪힘'을 구분하도록 바깥지름을 붙인다
+      if (moves.length > n0) moves[moves.length - 1].thrMajor = major;
       rapid(b.line, S.x, S.z, 'G76');
     }
   };

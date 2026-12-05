@@ -159,6 +159,12 @@ export class Executor {
       return null;
     }
     const xa = fr.zToX(p0.z), xb = fr.zToX(p1.z);
+    // G76 나사 끝에서 빠지는 이동: 그 자리가 나사 바깥지름 이하(방금 깎은 나사 홈, 나사 골보다 얕은 도피 홈)면
+    // 공구가 자기 나사 홈을 따라 빠지는 것이므로 충돌 아님. 바깥지름보다 큰 곳(단차·어깨)은 아래에서 충돌 처리.
+    if (m.thrMajor && tool.type === 'thread' && Math.abs(xb - xa) < 1e-7) {
+      const i = Math.round(mat.idx(xa));
+      if (i < 0 || i >= mat.n || mat.r[i] <= m.thrMajor / 2 + 0.02) return null;
+    }
     let depth = 0;
     let deepCols = 0;
     let brkCols = 0;

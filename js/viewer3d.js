@@ -40,12 +40,13 @@ function bandGeom(x0, x1, r, seg = 96) {
 }
 
 export function mountViewer(host, d) {
+  const has2 = !!d.part2;            // 산업기사는 축 부품 1개 (부품②·조립 없음)
   host.innerHTML = `<div class="v3d"><canvas></canvas>
     <div class="v3d-bar">
-      <button class="btn sm on" data-m="asm">조립</button>
+      ${has2 ? `<button class="btn sm on" data-m="asm">조립</button>
       <button class="btn sm" data-m="exp">분해</button>
       <button class="btn sm" data-m="p1">부품①</button>
-      <button class="btn sm" data-m="p2">부품②</button>
+      <button class="btn sm" data-m="p2">부품②</button>` : '<button class="btn sm on" data-m="p1">부품</button>'}
       <button class="btn sm" data-m="cut">단면</button>
     </div>
     <div class="v3d-hint">드래그: 회전 · 휠/핀치: 확대 · 오른쪽 드래그(두 손가락): 이동</div></div>`;
@@ -83,13 +84,15 @@ export function mountViewer(host, d) {
   }
 
   // 부품② (닫힌 단면 루프 그대로 회전 → 속이 빈 링)
-  const loop = polyline(d.part2.segs, 0.25);
-  loop.push(loop[0]);
-  const g2 = lathe(loop);
-  const m2 = steel(0xd2b48c);
   const part2 = new THREE.Group();
-  part2.add(new THREE.Mesh(g2, m2));
-  for (const k of d.part2.knurls || []) {
+  if (has2) {
+    const loop = polyline(d.part2.segs, 0.25);
+    loop.push(loop[0]);
+    const g2 = lathe(loop);
+    const m2 = steel(0xd2b48c);
+    part2.add(new THREE.Mesh(g2, m2));
+  }
+  for (const k of (has2 && d.part2.knurls) || []) {
     const lo = k.x0 + 2.1, hi = k.x1 - 2.1;   // 양끝 모따기 제외
     if (hi <= lo) continue;
     const tex = patternTexture('knurl', Math.round((Math.PI * k.d) / 2.2), (hi - lo) / 2.2);
@@ -108,13 +111,13 @@ export function mountViewer(host, d) {
   const allMats = [];
   root.traverse((o) => { if (o.material) allMats.push(o.material); });
 
-  let mode = 'asm';
+  let mode = has2 ? 'asm' : 'p1';
   const EXP = 45;
-  const extent = () => d.asmTotal + (mode === 'exp' ? EXP : 0);
+  const extent = () => (has2 ? d.asmTotal + (mode === 'exp' ? EXP : 0) : d.L);
   const apply = () => {
     part1.visible = mode !== 'p2';
-    part2.visible = mode !== 'p1';
-    part2.position.y = d.asmX + (mode === 'exp' ? EXP : 0);
+    part2.visible = has2 && mode !== 'p1';
+    part2.position.y = has2 ? d.asmX + (mode === 'exp' ? EXP : 0) : 0;
     root.position.x = -extent() / 2;
     if (typeof fitCam === 'function' && !userMoved) fitCam();
     const cut = mode === 'cut';
