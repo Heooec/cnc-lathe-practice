@@ -1,0 +1,580 @@
+// 앱: 라우터 + 화면 (목록 / 도면 / 시뮬레이터 / 도움말)
+import { DRAWINGS, STOCK } from './data/drawings.js';
+import { polyline, profileSvgPath, fmt } from './geom.js';
+import { NCEditor } from './editor.js';
+import { Job, SIDE_NAME, sidesOf, DEFAULT_GRIP } from './sim/runner.js';
+import { SimView } from './sim/view.js';
+import { gradeJob } from './grade.js';
+import { mountQuiz, threadDepth } from './quiz.js';
+import { TOOLS } from './nc/interp.js';
+import { helpHtml } from './help.js';
+
+const app = document.getElementById('app');
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const nf = (v) => String(parseFloat((+v).toFixed(3)));
+const zf = (v) => { const s = nf(v); return s.includes('.') ? s : s + '.'; };
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+// ---------- 저장소
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('cnc:' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('cnc:' + k, JSON.stringify(v)); } catch { /* 저장 불가 */ } },
+  del(k) { try { localStorage.removeItem('cnc:' + k); } catch { /* */ } },
+};
+
+// ---------- 공통 UI
+function toast(msg, ms = 2600) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => { t.hidden = true; }, ms);
+}
+function openModal(html, onMount) {
+  const m = $('#modal');
+  $('.modal-body', m).innerHTML = html;
+  m.hidden = false;
+  const close = () => { m.hidden = true; $('.modal-body', m).innerHTML = ''; document.removeEventListener('keydown', key); };
+  const key = (e) => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', key);
+  $('.modal-x', m).onclick = close;
+  m.onclick = (e) => { if (e.target === m) close(); };
+  if (onMount) onMount($('.modal-body', m), close);
+  return close;
+}
+const dwgImg = (d) => `img/dwg/dwg${String(d.no).padStart(2, '0')}.png`;
+
+function thumbSvg(d) {
+  const p1 = profileSvgPath(d.part1.segs, 1, 1, 0, 0);
+  const loop = polyline(d.part2.segs, 0.5);
+  const ring = (sg) => 'M' + loop.map(([x, r]) => `${(x + d.asmX).toFixed(2)},${(sg * r).toFixed(2)}`).join('L') + 'Z';
+  const W = Math.max(d.L, d.asmTotal);
+  return `<svg viewBox="-3 -32 ${W + 6} 64" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+    <line class="ax" x1="-3" y1="0" x2="${W + 3}" y2="0"/>
+    <path class="p1" d="${p1}"/><path class="p2" d="${ring(-1)}"/><path class="p2" d="${ring(1)}"/></svg>`;
+}
+
+function progressBadges(d) {
+  const best = store.get(`best:${d.no}`, null);
+  const qz = store.get(`quiz:${d.no}`, null);
+  let h = '';
+  if (qz) h += `<span class="tag${qz.score / qz.total >= 0.8 ? ' ok' : ''}">퀴즈 ${qz.score}/${qz.total}</span>`;
+  if (best) h += `<span class="tag ${best.pass ? 'ok' : 'ng'}">가공 ${best.pass ? '정답' : best.score + '점'}</span>`;
+  return h || '<span class="tag">시작 전</span>';
+}
+
+// ---------- 라우터
+let cleanup = null;
+function route() {
+  if (cleanup) { try { cleanup(); } catch { /* */ } cleanup = null; }
+  $('#modal').hidden = true;
+  const h = location.hash || '#/';
+  const m = h.match(/^#\/(d|sim)\/(\d+)(?:\/(\w+))?/);
+  app.className = '';
+  $$('.nav a').forEach((a) => a.classList.toggle('on', a.dataset.nav === (h.startsWith('#/help') ? 'help' : 'home')));
+  if (h.startsWith('#/help')) cleanup = pageHelp();
+  else if (m && DRAWINGS[+m[2] - 1]) cleanup = m[1] === 'd' ? pageDrawing(DRAWINGS[+m[2] - 1], m[3]) : pageSim(DRAWINGS[+m[2] - 1]);
+  else cleanup = pageHome();
+  if (!h.includes('/sim/')) window.scrollTo(0, 0);
+  app.focus({ preventScroll: true });
+}
+window.addEventListener('hashchange', route);
+
+// ---------- 목록
+function pageHome() {
+  document.title = 'CNC 선반 기능사 연습실';
+  const passed = DRAWINGS.filter((d) => (store.get(`best:${d.no}`, null) || {}).pass).length;
+  app.innerHTML = `
+  <section class="hero">
+    <div class="card">
+      <h1>컴퓨터응용선반기능사 실기 연습</h1>
+      <p>공개도면 30개로 <b>도면 읽기 → 프로그램 작성 → FANUC 시뮬레이션 → 자동 채점</b>까지 연습합니다. 작성한 프로그램은 이 기기의 브라우저에 자동 저장됩니다.</p>
+      <div class="steps">
+        <div class="step"><b>① 도면 보기</b>도면과 3D 모델로 형상을 이해합니다.</div>
+        <div class="step"><b>② 퀴즈</b>치수·나사·G코드를 확인합니다.</div>
+        <div class="step"><b>③ 프로그램 작성</b>1차·2차 가공 NC 프로그램을 씁니다.</div>
+        <div class="step"><b>④ 시뮬레이션·채점</b>가공 과정을 보고 도면과 비교합니다.</div>
+      </div>
+    </div>
+    <div class="card">
+      <h3>가공 조건 (이 사이트 기준)</h3>
+      <ul class="facts">
+        <li>소재: φ${STOCK.dia} × ${STOCK.len} (부품① 만 CNC 가공)</li>
+        <li>공구: T01 외경 황삭 · T03 외경 정삭 · T05 홈(폭 ${STOCK.grooveW}) · T07 나사(60°)</li>
+        <li>원점: 가공하는 끝면 중심 <code>X0 Z0</code> (공구 보정 방식), <code>G50 S_</code> = 최고 회전수 제한</li>
+        <li>가공 순서: 나사쪽 먼저 / 머리쪽 먼저 중 선택 → 뒤집어서 2차 가공</li>
+      </ul>
+      <p class="small muted" style="margin:.6em 0 0">진행: 가공 정답 <b>${passed}</b> / ${DRAWINGS.length} 도면 · <a href="#/help">G코드 도움말</a></p>
+    </div>
+  </section>
+  <div class="grid">${DRAWINGS.map((d) => {
+    const t = (d.part1.threads || [])[0];
+    return `<a class="dcard" href="#/d/${d.no}">
+      <h3>도면 ${d.no}<span class="meta">L${nf(d.L)}</span></h3>
+      ${thumbSvg(d)}
+      <div class="meta">${t ? `M${t.d}×${t.p}` : ''} · 조립 ${nf(d.asmTotal)}mm</div>
+      <div class="badges">${progressBadges(d)}</div></a>`;
+  }).join('')}</div>`;
+  return null;
+}
+
+// ---------- 도면
+function machiningInfo(d) {
+  const t = (d.part1.threads || [])[0];
+  const gA = d.grooves.find((g) => g.side === 'A'), gB = d.grooves.find((g) => g.side === 'B');
+  const lastZ = (prog) => {
+    const ls = prog.split('\n');
+    const k = ls.findIndex((l) => l.startsWith('N100'));
+    for (let i = k - 1; i >= 0; i--) { const m = /Z(-?[\d.]+)/.exec(ls[i]); if (m) return parseFloat(m[1]); }
+    return null;
+  };
+  const zA = lastZ(d.programs.A.first), zB = lastZ(d.programs.B.first);
+  const xsA = zA != null ? d.L + zA : null, xsB = zB != null ? -zB : null;
+  return `<table class="kv">
+    <tr><th>소재</th><td>φ${STOCK.dia} × ${STOCK.len}</td></tr>
+    <tr><th>1차 끝면 여유</th><td>${nf(STOCK.face1)} mm (처음 물린 소재 끝면이 <code>Z${zf(STOCK.face1)}</code>)</td></tr>
+    <tr><th>2차 끝면 여유</th><td>${nf(STOCK.len - STOCK.face1 - d.L)} mm (뒤집은 뒤 끝면이 <code>Z${zf(STOCK.len - STOCK.face1 - d.L)}</code>)</td></tr>
+    <tr><th>머리쪽 가공 범위</th><td>끝면(x0) ~ x${nf(xsB)} — φ49 머리부${gB ? `, 홈 φ${nf(gB.d)}` : ''}</td></tr>
+    <tr><th>나사쪽 가공 범위</th><td>x${nf(xsA)} ~ 끝면(x${nf(d.L)}) — 나사${t ? ` M${t.d}×${t.p}` : ''}${gA ? `, 도피 홈 φ${nf(gA.d)}` : ''}</td></tr>
+    ${t ? `<tr><th>나사 가공 값</th><td>바깥지름 φ${(t.d - 0.15).toFixed(2)}, 골지름 φ${(t.d - 2 * threadDepth(t.p)).toFixed(2)}, h=${threadDepth(t.p).toFixed(2)} (G76 P${Math.round(threadDepth(t.p) * 1000)})</td></tr>` : ''}
+    <tr><th>원점</th><td>각 세팅에서 <b>가공하는 끝면의 중심</b>이 X0 Z0. X 는 지름값.</td></tr>
+  </table>
+  <p class="small muted">x 는 도면 기준 위치(머리쪽 끝면 = 0). 나사쪽 가공 때 Z = x − ${nf(d.L)}, 머리쪽 가공 때 Z = −x 입니다.</p>`;
+}
+
+function section2d(d) {
+  const W = Math.max(d.L, d.asmTotal);
+  const p1 = profileSvgPath(d.part1.segs, 4, 4, 12, 130);
+  const loop = polyline(d.part2.segs, 0.3);
+  const ring = (sg) => 'M' + loop.map(([x, r]) => `${(12 + (x + d.asmX) * 4).toFixed(1)},${(130 - sg * r * 4).toFixed(1)}`).join('L') + 'Z';
+  return `<svg viewBox="0 0 ${W * 4 + 24} 260" class="sec2d-svg">
+    <line x1="0" y1="130" x2="${W * 4 + 24}" y2="130" stroke="var(--sim-axis)" stroke-dasharray="16 4 3 4"/>
+    <path d="${p1}" fill="var(--steel-1)" stroke="var(--steel-edge)"/>
+    <path d="${ring(1)}" fill="rgba(210,180,140,.6)" stroke="#8b6b3d"/><path d="${ring(-1)}" fill="rgba(210,180,140,.6)" stroke="#8b6b3d"/>
+  </svg>`;
+}
+
+function pageDrawing(d, tab0) {
+  document.title = `도면 ${d.no} · CNC 선반 기능사 연습실`;
+  const tabs = [['dwg', '도면'], ['3d', '3D 모델'], ['quiz', '도면 읽기 퀴즈'], ['info', '가공 정보']];
+  let tab = tabs.some((t) => t[0] === tab0) ? tab0 : 'dwg';
+  let unmount3d = null;
+  app.innerHTML = `
+    <div class="dhead">
+      <a class="btn sm" href="#/">← 목록</a>
+      <h1>공개도면 ${d.no}</h1>
+      <span class="row">${d.no > 1 ? `<a class="btn sm" id="dPrev" href="#/d/${d.no - 1}/${tab}">◀ 이전</a>` : ''}${d.no < DRAWINGS.length ? `<a class="btn sm" id="dNext" href="#/d/${d.no + 1}/${tab}">다음 ▶</a>` : ''}</span>
+      <a class="btn primary" href="#/sim/${d.no}">CNC 프로그램 · 시뮬레이션 →</a>
+    </div>
+    <div class="tabs" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-t="${k}">${l}</button>`).join('')}</div>
+    <div id="tabbody"></div>`;
+  const body = $('#tabbody');
+  const show = (k) => {
+    tab = k;
+    if (unmount3d) { unmount3d(); unmount3d = null; }
+    $$('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === k));
+    history.replaceState(null, '', `#/d/${d.no}/${k}`);
+    if ($('#dPrev')) $('#dPrev').href = `#/d/${d.no - 1}/${k}`;
+    if ($('#dNext')) $('#dNext').href = `#/d/${d.no + 1}/${k}`;
+    if (k === 'dwg') {
+      body.innerHTML = `<div class="dwg-tools"><span class="muted small">확대:</span>
+        ${[100, 150, 200, 300].map((z) => `<button class="btn sm${z === 100 ? ' on' : ''}" data-z="${z}">${z}%</button>`).join('')}
+        <a class="btn sm" href="${dwgImg(d)}" target="_blank" rel="noopener">새 창에서 열기</a></div>
+        <div class="dwg-wrap"><img src="${dwgImg(d)}" alt="공개도면 ${d.no} (부품①, 부품②, 조립도)"></div>
+        <p class="small muted">부품①(수나사 축)을 CNC 선반으로 가공합니다. 부품②(널링 너트)와 조립도는 3D 모델 탭에서 볼 수 있습니다.</p>`;
+      $$('[data-z]', body).forEach((b) => b.onclick = () => {
+        $$('[data-z]', body).forEach((x) => x.classList.toggle('on', x === b));
+        $('img', body).style.width = b.dataset.z + '%';
+      });
+    } else if (k === '3d') {
+      body.innerHTML = `<div id="v3host"><div class="v3d" style="display:flex;align-items:center;justify-content:center"><span class="muted">3D 모델 불러오는 중…</span></div></div>
+        <div class="card sec2d" style="margin-top:12px"><h3>조립 단면 (2D)</h3>${section2d(d)}<p class="small muted">회색: 부품① (L${nf(d.L)}), 갈색: 부품② — 부품② 가 x${nf(d.asmX)} 위치에서 나사로 결합, 조립 길이 ${nf(d.asmTotal)}mm</p></div>`;
+      import('./viewer3d.js').then((m) => {
+        if (tab !== '3d') return;
+        unmount3d = m.mountViewer($('#v3host'), d);
+      }).catch(() => {
+        const h = $('#v3host');
+        if (h) h.innerHTML = '<div class="card">3D 보기를 불러오지 못했습니다. (three.js 를 인터넷에서 불러옵니다 — 연결을 확인하세요.) 아래 2D 단면을 참고하세요.</div>';
+      });
+    } else if (k === 'quiz') {
+      body.innerHTML = `<details style="margin-bottom:10px"><summary>도면 함께 보기</summary><div class="dwg-wrap" style="margin-top:8px"><img src="${dwgImg(d)}" alt="공개도면 ${d.no}"></div></details><div id="qhost"></div>`;
+      mountQuiz($('#qhost'), d, { onFinish: (score, total) => {
+        const old = store.get(`quiz:${d.no}`, null);
+        if (!old || score / total > old.score / old.total) store.set(`quiz:${d.no}`, { score, total });
+      } });
+    } else {
+      body.innerHTML = `<div class="two"><div class="card">${machiningInfo(d)}</div>
+        <div class="card"><h3>공구</h3><table class="kv">${Object.entries(TOOLS).map(([n, t]) => `<tr><th>T${String(n).padStart(2, '0')}${String(n).padStart(2, '0')}</th><td>${t.name}</td></tr>`).join('')}</table>
+        <p class="small muted">홈 바이트의 기준점은 <b>척 쪽(왼쪽) 날</b>입니다. 폭 3mm 는 끝면 쪽(+Z)으로 있습니다.</p></div></div>`;
+    }
+  };
+  $$('.tabs button').forEach((b) => b.onclick = () => show(b.dataset.t));
+  show(tab);
+  return () => { if (unmount3d) unmount3d(); };
+}
+
+// ---------- 시뮬레이터
+function template(d, order, i) {
+  const side = sidesOf(order)[i];
+  const face = i === 0 ? STOCK.face1 : STOCK.len - STOCK.face1 - d.L;
+  const on = d.no * 10 + (side === 'A' ? 1 : 2);
+  return [
+    `O${String(on).padStart(4, '0')};`,
+    `(도면 ${d.no} - ${i + 1}차 가공: ${SIDE_NAME[side]})`,
+    `(원점 X0 Z0 = ${SIDE_NAME[side]} 끝면 중심, 소재 끝면 Z${zf(face)})`,
+    'G28 U0. W0.;',
+    'T0101 (외경 황삭);',
+    'G50 S1800;',
+    'G96 S180 M03;',
+    '',
+    `(여기에 단면 - G71 황삭 - G70 정삭 - G75 홈${side === 'A' ? ' - G76 나사' : ''} 순서로 작성하세요)`,
+    '',
+    'G28 U0. W0. M09;',
+    'M05;',
+    'M30;',
+  ].join('\n');
+}
+
+function normLine(s) {
+  return s.replace(/\([^)]*\)/g, '').replace(/\s+/g, '').replace(/;+$/, '').toUpperCase();
+}
+function diffLines(a, b) {
+  const A = a.split('\n'), B = b.split('\n');
+  const na = A.map(normLine), nb = B.map(normLine);
+  const n = A.length, m = B.length;
+  const L = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = na[i] === nb[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = [];
+  let i = 0, j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && na[i] === nb[j]) { out.push(['same', B[j]]); i++; j++; }
+    else if (j < m && (i >= n || L[i][j + 1] >= L[i + 1][j])) { out.push(['add', B[j]]); j++; }
+    else { out.push(['del', A[i]]); i++; }
+  }
+  return out.filter(([k, t]) => !(k !== 'same' && !t.trim()));
+}
+
+function pageSim(d) {
+  document.title = `도면 ${d.no} 시뮬레이터 · CNC 선반 기능사 연습실`;
+  app.className = 'wide';
+  let order = store.get(`order:${d.no}`, 'A');
+  let grip = store.get('grip', DEFAULT_GRIP);
+  let speed = store.get('speed', 10);
+  let cur = 0;
+  const pkey = (o, i) => `prog:${d.no}:${o}:${i}`;
+  const getText = (o, i) => store.get(pkey(o, i), null) ?? template(d, o, i);
+  const t0 = (d.part1.threads || [])[0];
+
+  app.innerHTML = `
+    <div class="simbar">
+      <h1>도면 ${d.no} · CNC 시뮬레이터</h1>
+      <label>가공 순서 <select id="order"><option value="A">나사쪽 먼저</option><option value="B">머리쪽 먼저</option></select></label>
+      <label title="척이 소재를 무는 길이">척 물림 <input id="grip" type="number" min="10" max="60" step="1"> mm</label>
+      <button class="btn sm" id="bDwg">도면 보기</button>
+      <a class="btn sm" href="#/d/${d.no}/quiz">퀴즈</a>
+      <a class="btn sm" href="#/help" target="_blank" rel="noopener">G코드 도움말</a>
+    </div>
+    <div class="mobile-tabs"><button data-mt="code" class="on">코드 작성</button><button data-mt="view">가공 화면 · 결과</button></div>
+    <div class="sim">
+      <section class="pane" id="pCode">
+        <div class="pane-h">
+          <div class="setup-tabs"><button data-s="0"></button><button data-s="1"></button></div>
+          <span style="flex:1"></span>
+          <button class="btn sm" id="bModel">모범 답안</button>
+          <button class="btn sm" id="bReset" title="빈 틀로 되돌리기">새로</button>
+          <button class="btn sm kp-toggle" id="bKp">NC 키패드</button>
+        </div>
+        <div class="edhost" id="edhost"></div>
+        <div class="msgs" id="msgs"></div>
+      </section>
+      <section class="pane hide-m" id="pView">
+        <div class="viewwrap"><canvas id="cv" aria-label="가공 시뮬레이션 화면"></canvas>
+          <div class="dro" id="dro"></div>
+          <div class="legend"><i style="border-color:var(--feed)"></i>절삭 <i style="border-color:var(--rapid);border-top-style:dashed"></i>급속 <i style="border-color:var(--ghost);border-top-style:dashed"></i>도면</div>
+          <div class="banner" id="banner" hidden></div>
+        </div>
+        <div class="ctrl">
+          <button class="btn primary" id="bPlay" title="실행 / 일시정지">▶ 실행</button>
+          <button class="btn icon" id="bStep" title="단일 블록 실행">⏭ 한 블록</button>
+          <button class="btn icon" id="bEnd" title="끝까지 바로 실행하고 채점">⏩ 끝까지</button>
+          <button class="btn icon" id="bRew" title="처음으로">↺</button>
+          <label>속도 <select id="speed">${[1, 2, 5, 10, 30, 100].map((v) => `<option value="${v}">×${v}</option>`).join('')}</select></label>
+          <span class="sp"></span>
+          <label><input type="checkbox" id="cPath" checked> 경로</label>
+          <label><input type="checkbox" id="cGhost" checked> 도면</label>
+          <button class="btn sm" id="bFit">맞춤</button>
+          <button class="btn sm" id="bAll">전체</button>
+        </div>
+        <div class="result" id="result"></div>
+      </section>
+    </div>`;
+
+  const ed = new NCEditor($('#edhost'), { onChange: () => { dirty = true; saveSoon(); } });
+  const view = new SimView($('#cv'));
+  let job = null, playing = false, single = false, dirty = true, raf = 0, last = 0, saveT = 0;
+
+  $('#order').value = order;
+  $('#grip').value = grip;
+  $('#speed').value = String(speed);
+
+  const setupLabel = (i) => `${i + 1}차: ${SIDE_NAME[sidesOf(order)[i]]}`;
+  const renderTabs = () => $$('.setup-tabs button').forEach((b) => {
+    const i = +b.dataset.s;
+    b.textContent = setupLabel(i);
+    b.classList.toggle('on', i === cur);
+  });
+  const save = () => { clearTimeout(saveT); store.set(pkey(order, cur), ed.value); };
+  const saveSoon = () => { clearTimeout(saveT); saveT = setTimeout(save, 400); };
+  const loadTab = (i) => {
+    save();
+    cur = i;
+    ed.value = getText(order, i);
+    renderTabs();
+    refreshMarks();
+    if (job && job.si === cur && !job.done) ed.setCurrent(job.state().line ?? -1, false); else ed.setCurrent(-1);
+  };
+
+  // 메시지
+  const lvName = { error: '알람', warn: '경고', info: '참고' };
+  const allMsgs = () => (job ? job.messages() : []);
+  function refreshMarks() { ed.setMarks(allMsgs().filter((m) => m.si === cur)); }
+  function showMsgs() {
+    const ms = allMsgs().slice().sort((a, b) => ({ error: 0, warn: 1, info: 2 }[a.level] - { error: 0, warn: 1, info: 2 }[b.level]) || a.si - b.si || a.line - b.line);
+    $('#msgs').innerHTML = ms.map((m, k) => `<div class="msg ${m.level}" data-k="${k}"><span class="lv">${lvName[m.level]}</span><span class="ln">${m.si + 1}차 ${m.line + 1}행</span><span>${esc(m.text)}</span></div>`).join('');
+    $$('#msgs .msg').forEach((el) => el.onclick = () => {
+      const m = ms[+el.dataset.k];
+      if (m.si !== cur) loadTab(m.si);
+      mobileTab('code');
+      ed.focusLine(m.line);
+    });
+    refreshMarks();
+  }
+
+  // 배너·DRO
+  function banner(text, kind = 'info', ms = 0) {
+    const b = $('#banner');
+    b.textContent = text;
+    b.className = 'banner ' + kind;
+    b.hidden = false;
+    clearTimeout(banner._t);
+    if (ms) banner._t = setTimeout(() => { b.hidden = true; }, ms);
+  }
+  const hideBanner = () => { $('#banner').hidden = true; };
+  function updateDro() {
+    if (!job) { $('#dro').innerHTML = '프로그램을 작성하고 <b>▶ 실행</b>'; return; }
+    const s = job.state();
+    const su = job.setup;
+    const tool = TOOLS[s.tool];
+    $('#dro').innerHTML = `<div class="big">X <b>${s.x.toFixed(3)}</b>  Z <b>${s.z.toFixed(3)}</b></div>
+      <div>${s.tool ? `T${String(s.tool).padStart(2, '0')} ${tool ? tool.name : ''}` : '공구 없음'}</div>
+      <div>S ${s.sp ? s.rpm + ' rpm' : '정지'}  F ${s.kind === 'G00' ? '급속' : s.feed}${s.cool ? '  절삭유' : ''}</div>
+      <div>${job.si + 1}차 ${SIDE_NAME[su.side]}  ${s.line != null ? (s.line + 1) + '행' : ''}  ${mmss(s.time)}</div>`;
+  }
+
+  // 실행
+  function build() {
+    save();
+    const texts = [getText(order, 0), getText(order, 1)];
+    texts[cur] = ed.value;
+    job = new Job(d, order, texts, grip);
+    dirty = false;
+    view.setJob(job, false);
+    $('#result').classList.remove('show');
+    hideBanner();
+    showMsgs();
+    if (cur !== 0) loadTab(0);
+    const errs = job.setups.map((s) => s.comp.alarm).filter(Boolean);
+    if (errs.length) banner(`프로그램에 알람이 있습니다 — 알람 위치까지만 가공합니다`, 'error', 4000);
+  }
+  function setPlayBtn() { $('#bPlay').textContent = playing ? '⏸ 일시정지' : '▶ 실행'; }
+  function stop() { playing = false; cancelAnimationFrame(raf); setPlayBtn(); }
+  function frame(t) {
+    if (!playing) return;
+    const dt = last ? Math.min(0.1, (t - last) / 1000) : 0;
+    last = t;
+    const ev = job.run(dt * speed, { singleBlock: single });
+    afterRun(ev);
+    if (playing) raf = requestAnimationFrame(frame);
+  }
+  function afterRun(ev) {
+    const s = job.state();
+    if (job.si !== cur) loadTab(job.si);
+    ed.setCurrent(job.done ? -1 : (s.line ?? -1), playing || single);
+    view.draw();
+    updateDro();
+    if (ev === 'block') stop();
+    else if (ev === 'stop') { stop(); banner('M00 프로그램 정지 — ▶ 실행 으로 계속', 'info', 3000); }
+    else if (ev === 'flip') { banner('1차 가공 완료 → 공작물을 뒤집어 물리고 2차 가공을 시작합니다', 'info', 3500); view.fit(); showMsgs(); }
+    else if (ev === 'alarm') { stop(); showMsgs(); showAlarm(); }
+    else if (ev === 'done') { stop(); showMsgs(); finishGrade(); }
+  }
+  function play() {
+    if (playing) { stop(); return; }
+    if (!job || dirty || job.done || job.alarm) build();
+    single = false; playing = true; last = 0;
+    setPlayBtn();
+    mobileTab('view');
+    raf = requestAnimationFrame(frame);
+  }
+  function stepBlock() {
+    if (playing) stop();
+    if (!job || dirty || job.done || job.alarm) build();
+    single = true; playing = true; last = 0;
+    mobileTab('view');
+    setPlayBtn();
+    raf = requestAnimationFrame(frame);
+  }
+  function toEnd() {
+    stop();
+    if (!job || dirty || job.done || job.alarm) build();
+    const ev = job.finish();
+    afterRun(ev);
+    mobileTab('view');
+  }
+  function showAlarm() {
+    const a = job.alarm;
+    banner(`알람 (${a.si + 1}차 ${a.line + 1}행): ${a.text}`, 'error');
+    if (a.si !== cur) loadTab(a.si);
+    ed.setCurrent(a.line, true);
+    $('#result').classList.add('show');
+    $('#result').innerHTML = `<div class="score"><div class="num ng">알람</div><div><b>${esc(a.text)}</b><div class="muted small">${a.si + 1}차 가공 프로그램 ${a.line + 1}행. 아래 메시지 목록(코드 작성 화면)을 눌러 위치를 확인하고 고친 뒤 다시 실행하세요.</div></div></div>`;
+  }
+  function finishGrade() {
+    const g = gradeJob(d, job);
+    view.errors = g.shapeErrors;
+    view.draw();
+    const best = store.get(`best:${d.no}`, null);
+    if (!best || g.score > best.score || (g.pass && !best.pass)) store.set(`best:${d.no}`, { score: g.score, pass: g.pass, order, at: Date.now() });
+    const times = job.setups.map((s) => mmss(s.total)).join(' / ');
+    const nWarn = job.messages().filter((m) => m.level === 'warn').length;
+    const zOf = (e) => {
+      const f = e.side === 'A' ? (x) => x - d.L : (x) => -x;
+      const a = f(e.x0), b = f(e.x1);
+      return `${SIDE_NAME[e.side]} 가공 Z${Math.max(a, b).toFixed(2)} ~ Z${Math.min(a, b).toFixed(2)}`;
+    };
+    $('#result').classList.add('show');
+    $('#result').innerHTML = `
+      <div class="score"><div class="num ${g.pass ? 'ok' : 'ng'}">${g.score}점</div>
+        <div><b>${g.pass ? '정답! 도면과 일치합니다 🎉' : '도면과 다른 곳이 있습니다'}</b>
+        <div class="muted small">형상 일치 ${(g.coverage * 100).toFixed(1)}% · 가공 시간 ${times} (1차/2차)${nWarn ? ` · 경고 ${nWarn}건 (메시지 확인)` : ''}</div></div></div>
+      ${g.shapeErrors.length ? `<div class="small" style="margin-bottom:8px"><b>형상 오류 구간</b> (화면의 빨간 띠):<br>${g.shapeErrors.slice(0, 8).map((e) => `· 도면 x ${e.x0.toFixed(2)}~${e.x1.toFixed(2)} (${zOf(e)}) <b>${e.kind}</b> 최대 ${(e.err * 2 >= 0 ? '+' : '') + (e.err * 2).toFixed(3)} (지름)`).join('<br>')}${g.shapeErrors.length > 8 ? '<br>…' : ''}</div>` : ''}
+      <table class="rtable"><thead><tr><th>항목</th><th>목표</th><th>측정</th><th></th></tr></thead><tbody>
+      ${g.items.map((i) => `<tr class="${i.ok ? '' : 'ngrow'}"><td>${esc(i.label)}<span class="pos">${esc(i.group)}${i.pos ? ' · ' + esc(i.pos) : ''}</span></td><td>${esc(i.target)}</td><td>${esc(i.measured)}${i.note ? `<div class="small muted">${esc(i.note)}</div>` : ''}</td><td class="${i.ok ? 'ok' : 'ng'}">${i.ok ? '✓' : '✗'}</td></tr>`).join('')}
+      </tbody></table>
+      <p class="small muted">허용: 지름 ±0.05, 나사 바깥지름 −0.3~+0.02, 나사 골지름 d−1.4P ~ d−1.1P. 위치 x 는 도면 기준(머리쪽 끝면 0).</p>`;
+    if (g.pass) banner('정답입니다! 도면과 일치합니다', 'ok', 4000);
+    else banner(`채점 ${g.score}점 — 결과표와 빨간 영역을 확인하세요`, 'error', 4000);
+  }
+
+  // 모바일 탭
+  function mobileTab(k) {
+    $$('.mobile-tabs button').forEach((b) => b.classList.toggle('on', b.dataset.mt === k));
+    $('#pCode').classList.toggle('hide-m', k !== 'code');
+    $('#pView').classList.toggle('hide-m', k !== 'view');
+    if (k === 'view') requestAnimationFrame(() => view.resize());
+  }
+  $$('.mobile-tabs button').forEach((b) => b.onclick = () => mobileTab(b.dataset.mt));
+
+  // 이벤트
+  $$('.setup-tabs button').forEach((b) => b.onclick = () => loadTab(+b.dataset.s));
+  $('#order').onchange = (e) => {
+    save(); stop();
+    order = e.target.value;
+    store.set(`order:${d.no}`, order);
+    cur = 0;
+    ed.value = getText(order, 0);
+    renderTabs();
+    build();
+    view.fit();
+    updateDro();
+    toast(order === 'A' ? '나사쪽 먼저: 1차 = 나사쪽, 2차 = 머리쪽' : '머리쪽 먼저: 1차 = 머리쪽, 2차 = 나사쪽');
+  };
+  $('#grip').onchange = (e) => {
+    grip = Math.max(10, Math.min(60, +e.target.value || DEFAULT_GRIP));
+    e.target.value = grip;
+    store.set('grip', grip);
+    stop();
+    build();
+    updateDro();
+  };
+  $('#speed').onchange = (e) => { speed = +e.target.value; store.set('speed', speed); };
+  $('#bPlay').onclick = play;
+  $('#bStep').onclick = stepBlock;
+  $('#bEnd').onclick = toEnd;
+  $('#bRew').onclick = () => { stop(); build(); view.fit(); updateDro(); ed.setCurrent(-1); };
+  $('#cPath').onchange = (e) => { view.showPath = e.target.checked; view.draw(); };
+  $('#cGhost').onchange = (e) => { view.showGhost = e.target.checked; view.draw(); };
+  $('#bFit').onclick = () => view.fit('work');
+  $('#bAll').onclick = () => view.fit('all');
+  let kp = false;
+  $('#bKp').onclick = () => { kp = !kp; ed.setKeypad(kp); $('#bKp').classList.toggle('on', kp); };
+  $('#bReset').onclick = () => {
+    if (!confirm(`${setupLabel(cur)} 프로그램을 지우고 빈 틀로 되돌릴까요?`)) return;
+    ed.value = template(d, order, cur);
+    dirty = true; save();
+  };
+  $('#bDwg').onclick = () => openModal(`<h2>공개도면 ${d.no}</h2><div class="dwg-wrap" style="max-height:80vh"><img src="${dwgImg(d)}" alt="공개도면 ${d.no}"></div>`);
+  $('#bModel').onclick = () => openModel();
+
+  function openModel() {
+    save();
+    let si = cur;
+    const gate = !store.get(`seenModel:${d.no}`, false);
+    openModal(`<h2>모범 답안 · 도면 ${d.no} (${order === 'A' ? '나사쪽 먼저' : '머리쪽 먼저'})</h2>
+      <div id="mgate" ${gate ? '' : 'hidden'}><p>먼저 스스로 작성해 보세요. 모범 답안을 보면 학습 효과가 줄어듭니다.</p><button class="btn primary" id="mShow">그래도 보기</button></div>
+      <div id="mbody" ${gate ? 'hidden' : ''}>
+        <div class="row" style="margin-bottom:8px"><div class="setup-tabs" id="mtabs"><button data-s="0">${setupLabel(0)}</button><button data-s="1">${setupLabel(1)}</button></div>
+          <label class="small"><input type="radio" name="mv" value="diff" checked> 내 프로그램과 비교</label>
+          <label class="small"><input type="radio" name="mv" value="full"> 모범 답안만</label>
+          <span style="flex:1"></span><button class="btn sm" id="mCopy">편집기에 넣기</button></div>
+        <div id="mview"></div>
+        <p class="small muted">비교: <span style="color:var(--ok)">+ 초록</span> = 모범 답안에만 있는 줄, <span style="color:var(--ng)">− 빨강</span> = 내 프로그램에만 있는 줄 (공백·주석은 무시). 모범 답안 외에도 정답이 될 수 있는 방법은 여러 가지입니다.</p>
+        ${t0 ? `<p class="small muted">나사 M${t0.d}×${t0.p}: 바깥지름 φ${(t0.d - 0.15).toFixed(2)} 로 가공, 골지름 φ${(t0.d - 2 * threadDepth(t0.p)).toFixed(2)} (h = 0.6134P = ${threadDepth(t0.p).toFixed(2)}).</p>` : ''}
+      </div>`, (box) => {
+      const model = (i) => (i === 0 ? d.programs[order].first : d.programs[order].second).replace(/\n$/, '');
+      const render = () => {
+        $$('#mtabs button', box).forEach((b) => b.classList.toggle('on', +b.dataset.s === si));
+        const mode = $('input[name=mv]:checked', box).value;
+        const mine = si === cur ? ed.value : getText(order, si);
+        if (mode === 'full') $('#mview', box).innerHTML = `<div class="diff">${model(si).split('\n').map((l) => `<div class="same" style="color:var(--text)">${esc(l)}</div>`).join('')}</div>`;
+        else $('#mview', box).innerHTML = `<div class="diff">${diffLines(mine, model(si)).map(([k, t]) => `<div class="${k}">${esc(t) || ' '}</div>`).join('')}</div>`;
+      };
+      $$('#mtabs button', box).forEach((b) => b.onclick = () => { si = +b.dataset.s; render(); });
+      $$('input[name=mv]', box).forEach((r) => r.onchange = render);
+      const ms = $('#mShow', box);
+      if (ms) ms.onclick = () => { store.set(`seenModel:${d.no}`, true); $('#mgate', box).hidden = true; $('#mbody', box).hidden = false; };
+      $('#mCopy', box).onclick = () => {
+        if (!confirm(`${setupLabel(si)} 편집기 내용을 모범 답안으로 바꿀까요? (지금 내용은 사라집니다)`)) return;
+        store.set(pkey(order, si), model(si));
+        if (si === cur) { ed.value = model(si); } else loadTab(si);
+        dirty = true;
+        render();
+        toast('모범 답안을 편집기에 넣었습니다');
+      };
+      render();
+    });
+  }
+
+  ed.value = getText(order, 0);
+  renderTabs();
+  build();          // 처음 소재·척 표시 + 문법 검사 결과
+  view.fit();
+  updateDro();
+  const onKey = (e) => {
+    if (e.key === 'F5' || ((e.ctrlKey || e.metaKey) && e.key === 'Enter')) { e.preventDefault(); play(); }
+  };
+  document.addEventListener('keydown', onKey);
+  window.addEventListener('pagehide', save);
+  return () => { save(); stop(); view.destroy(); document.removeEventListener('keydown', onKey); window.removeEventListener('pagehide', save); };
+}
+
+// ---------- 도움말
+function pageHelp() {
+  document.title = 'G코드 도움말 · CNC 선반 기능사 연습실';
+  app.innerHTML = helpHtml(DRAWINGS[0]);
+  return null;
+}
+
+route();

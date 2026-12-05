@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>모범 프로그램 자동 검증</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; margin: 16px; }
+  table { border-collapse: collapse; }
+  td, th { border: 1px solid #ccc; padding: 3px 8px; vertical-align: top; }
+  .ok { color: #0a7a2f; font-weight: 600; }
+  .ng { color: #c0262d; font-weight: 600; }
+  pre { white-space: pre-wrap; margin: 0; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>모범 NC 프로그램 자동 검증 (30도면 × 가공순서 2가지)</h1>
+<p id="sum">실행 중…</p>
+<table id="tbl"><thead><tr><th>도면</th><th>순서</th><th>결과</th><th>점수</th><th>가공시간(1차/2차)</th><th>알람·경고·불합격 항목</th></tr></thead><tbody></tbody></table>
+<script type="module" src="js/tests.js"></script>
+</body>
+</html>
