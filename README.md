@@ -29,5 +29,7 @@ python -m http.server 8000
 ## 배포
 GitHub Pages(이 저장소의 main 브랜치 루트)로 게시합니다. 파일을 고쳐 push 하면 1~2분 뒤 반영됩니다.
 
+JS·CSS 를 고쳤으면 push 전에 `python tools/stamp_version.py` 를 실행하세요(상위 폴더의 tools). `index.html`·`tests.html` 의 import map 에 파일마다 내용 해시(`?v=`)를 붙여, 브라우저가 예전 파일을 쓰거나 새·예전 파일이 섞이지 않게 합니다. 새 JS 파일을 추가해도 이 스크립트가 자동으로 넣습니다.
+
 ## 외부 연결
 - 3D 보기만 three.js 를 CDN(cdn.jsdelivr.net)에서 불러옵니다. 인터넷이 없으면 3D 대신 2D 단면을 보여 줍니다. 나머지는 모두 오프라인으로 동작합니다.

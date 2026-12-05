@@ -12,11 +12,34 @@
   .ng { color: #c0262d; font-weight: 600; }
   pre { white-space: pre-wrap; margin: 0; font-size: 12px; }
 </style>
+<script type="importmap">
+{
+ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+  "./js/app.js": "./js/app.js?v=171a778f",
+  "./js/data/drawings.js": "./js/data/drawings.js?v=805a905d",
+  "./js/dwgview.js": "./js/dwgview.js?v=a69b4694",
+  "./js/editor.js": "./js/editor.js?v=eff805e5",
+  "./js/geom.js": "./js/geom.js?v=92b444d4",
+  "./js/grade.js": "./js/grade.js?v=07aeb38b",
+  "./js/help.js": "./js/help.js?v=6408d10b",
+  "./js/nc/interp.js": "./js/nc/interp.js?v=99a75d46",
+  "./js/nc/parser.js": "./js/nc/parser.js?v=03d33860",
+  "./js/quiz.js": "./js/quiz.js?v=65771245",
+  "./js/sim/machine.js": "./js/sim/machine.js?v=87db4764",
+  "./js/sim/runner.js": "./js/sim/runner.js?v=0ee040f8",
+  "./js/sim/view.js": "./js/sim/view.js?v=87982cca",
+  "./js/tests.js": "./js/tests.js?v=e02a4178",
+  "./js/viewer3d.js": "./js/viewer3d.js?v=6c7b1a80"
+ }
+}
+</script>
 </head>
 <body>
 <h1>모범 NC 프로그램 자동 검증 (30도면 × 가공순서 2가지)</h1>
 <p id="sum">실행 중…</p>
 <table id="tbl"><thead><tr><th>도면</th><th>순서</th><th>결과</th><th>점수</th><th>가공시간(1차/2차)</th><th>알람·경고·불합격 항목</th></tr></thead><tbody></tbody></table>
-<script type="module" src="js/tests.js"></script>
+<script type="module" src="js/tests.js?v=e02a4178"></script>
 </body>
 </html>
