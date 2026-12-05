@@ -129,10 +129,11 @@ export function buildQuiz(d, nD = 7, nG = 4) {
 }
 
 // 퀴즈 화면
-export function mountQuiz(host, d, { onFinish } = {}) {
+export function mountQuiz(host, d, { onFinish, onQuestion } = {}) {
   let qs = buildQuiz(d);
   let i = 0, score = 0, answered = false;
   const render = () => {
+    onQuestion && onQuestion(i < qs.length ? qs[i] : null);
     if (i >= qs.length) {
       const pct = Math.round((100 * score) / qs.length);
       host.innerHTML = `<div class="quiz-end card">

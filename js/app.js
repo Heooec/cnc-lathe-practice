@@ -6,6 +6,7 @@ import { Job, SIDE_NAME, sidesOf, DEFAULT_GRIP } from './sim/runner.js';
 import { SimView } from './sim/view.js';
 import { gradeJob } from './grade.js';
 import { mountQuiz, threadDepth } from './quiz.js';
+import { mountDwgViewer } from './dwgview.js';
 import { TOOLS } from './nc/interp.js';
 import { helpHtml } from './help.js';
 
@@ -160,7 +161,7 @@ function pageDrawing(d, tab0) {
   document.title = `도면 ${d.no} · CNC 선반 기능사 연습실`;
   const tabs = [['dwg', '도면'], ['3d', '3D 모델'], ['quiz', '도면 읽기 퀴즈'], ['info', '가공 정보']];
   let tab = tabs.some((t) => t[0] === tab0) ? tab0 : 'dwg';
-  let unmount3d = null;
+  let unmount3d = null, cleanup = null;
   app.innerHTML = `
     <div class="dhead">
       <a class="btn sm" href="#/">← 목록</a>
@@ -174,6 +175,7 @@ function pageDrawing(d, tab0) {
   const show = (k) => {
     tab = k;
     if (unmount3d) { unmount3d(); unmount3d = null; }
+    if (cleanup) { cleanup(); cleanup = null; }
     $$('.tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === k));
     history.replaceState(null, '', `#/d/${d.no}/${k}`);
     if ($('#dPrev')) $('#dPrev').href = `#/d/${d.no - 1}/${k}`;
@@ -199,11 +201,27 @@ function pageDrawing(d, tab0) {
         if (h) h.innerHTML = '<div class="card">3D 보기를 불러오지 못했습니다. (three.js 를 인터넷에서 불러옵니다 — 연결을 확인하세요.) 아래 2D 단면을 참고하세요.</div>';
       });
     } else if (k === 'quiz') {
-      body.innerHTML = `<details style="margin-bottom:10px"><summary>도면 함께 보기</summary><div class="dwg-wrap" style="margin-top:8px"><img src="${dwgImg(d)}" alt="공개도면 ${d.no}"></div></details><div id="qhost"></div>`;
-      mountQuiz($('#qhost'), d, { onFinish: (score, total) => {
-        const old = store.get(`quiz:${d.no}`, null);
-        if (!old || score / total > old.score / old.total) store.set(`quiz:${d.no}`, { score, total });
-      } });
+      // 문제 옆(휴대폰은 위)에 도면을 띄워 두고, 문제에 맞는 부분(부품①·②·조립도)으로 옮겨 준다
+      body.innerHTML = `<div class="qsplit"><div id="qhost"></div><div class="qdwg" id="qdwg"></div></div>`;
+      const split = $('.qsplit', body);
+      const fitH = () => {
+        if (!split.isConnected) return removeEventListener('resize', fitH);
+        const top = split.getBoundingClientRect().top + scrollY;
+        split.style.setProperty('--qh', Math.max(380, innerHeight - top - 20) + 'px');
+        split.style.setProperty('--qtop', ($('.top')?.offsetHeight || 0) + 'px');
+      };
+      fitH();
+      addEventListener('resize', fitH);
+      const dv = mountDwgViewer($('#qdwg'), dwgImg(d), { alt: `공개도면 ${d.no}`, area: 'p1', foldable: true });
+      const areaOf = (q) => (q.tag === 'G코드' ? null : q.tag === '부품②' ? 'p2' : q.tag === '조립' ? 'asm' : 'p1');
+      mountQuiz($('#qhost'), d, {
+        onQuestion: (q) => { const a = q && areaOf(q); if (a && a !== dv.area) dv.show(a); },
+        onFinish: (score, total) => {
+          const old = store.get(`quiz:${d.no}`, null);
+          if (!old || score / total > old.score / old.total) store.set(`quiz:${d.no}`, { score, total });
+        },
+      });
+      cleanup = () => { dv.destroy(); removeEventListener('resize', fitH); };
     } else {
       body.innerHTML = `<div class="two"><div class="card">${machiningInfo(d)}</div>
         <div class="card"><h3>공구</h3><table class="kv">${Object.entries(TOOLS).map(([n, t]) => `<tr><th>T${String(n).padStart(2, '0')}${String(n).padStart(2, '0')}</th><td>${t.name}</td></tr>`).join('')}</table>
@@ -212,7 +230,7 @@ function pageDrawing(d, tab0) {
   };
   $$('.tabs button').forEach((b) => b.onclick = () => show(b.dataset.t));
   show(tab);
-  return () => { if (unmount3d) unmount3d(); };
+  return () => { if (unmount3d) unmount3d(); if (cleanup) cleanup(); };
 }
 
 // ---------- 시뮬레이터

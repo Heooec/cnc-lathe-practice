@@ -124,6 +124,34 @@ details summary { cursor: pointer; color: var(--brand); }
 .v3d-hint { position: absolute; bottom: 6px; left: 10px; font-size: .78rem; color: var(--muted); }
 .sec2d svg { width: 100%; height: auto; }
 
+/* 도면 보기(이동·확대) */
+.dv { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.dv-bar { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+.dv-sp { flex: 1; }
+.dv-bar .btn.icon { min-width: 32px; padding: 3px 8px; font-size: 1rem; }
+.dv-port { position: relative; flex: 1; min-height: 0; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+.dv-port.drag { cursor: grabbing; }
+.dv-port:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.dv-port img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; pointer-events: none; }
+.dv-hint { font-size: .78rem; color: var(--muted); margin-top: 4px; }
+.dv-fold { display: none; }
+.dv.min .dv-port, .dv.min .dv-hint, .dv.min [data-area], .dv.min [data-zoom], .dv.min .dv-bar a { display: none; }
+
+/* 퀴즈 + 도면 나란히 */
+.qsplit { display: grid; grid-template-columns: minmax(320px, 440px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.qsplit .quiz, .qsplit .quiz-end { max-width: none; }
+.qdwg { position: sticky; top: calc(var(--qtop, 52px) + 10px); height: var(--qh, 70vh); min-height: 380px; }
+@media (max-width: 860px) {
+  /* 휴대폰·좁은 화면: 도면을 위에 고정, 문제는 아래에서 스크롤 */
+  .qsplit { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }
+  .qsplit > * { min-width: 0; }
+  .qdwg { order: -1; top: var(--qtop, 48px); z-index: 5; height: 44vh; height: 44dvh; min-height: 240px; padding: 6px 0 4px; margin-top: -6px; background: var(--bg); }
+  .qdwg.dv-min { height: auto; min-height: 0; }
+  .qdwg .dv-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .dv-fold { display: inline-flex; order: -1; }
+  .dv-sp, .dv-hint { display: none; }
+}
+
 /* 퀴즈 */
 .quiz { max-width: 760px; }
 .quiz-top { display: flex; gap: 12px; align-items: center; font-size: .88rem; color: var(--muted); }
@@ -266,3 +294,4 @@ details summary { cursor: pointer; color: var(--brand); }
   .simbar h1 { width: 100%; }
 }
 @media (min-width: 761px) { .kp-toggle { display: none; } }
+@media (max-width: 420px) { .brand-x { display: none; } }
