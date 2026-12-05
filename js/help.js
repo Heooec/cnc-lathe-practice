@@ -28,7 +28,8 @@ export function helpHtml(sample) {
     ['M00 / M01', '프로그램 정지 / 선택 정지 (시뮬레이터: M00 에서 멈춤)'],
     ['M30', '프로그램 끝'],
   ];
-  const prog = sample.programs.A.first.replace(/\n$/, '');
+  // 기본 순서(머리쪽 먼저)의 2차 = 나사쪽 가공: 단면·G71·G70·G75·G76 이 모두 들어 있다
+  const prog = sample.programs.B.second.replace(/\n$/, '');
   return `<div class="help">
   <nav aria-label="도움말 목차">
     <a href="#/help" data-j="h-coord">좌표계와 원점</a>
@@ -52,7 +53,7 @@ export function helpHtml(sample) {
       <li>도면 위치 x(머리쪽 끝면 0) ↔ 좌표: 나사쪽 가공 Z = x − L, 머리쪽 가공 Z = −x.</li>
     </ul></section>
 
-  <section class="card" id="h-flow"><h2>프로그램 순서 (예: 도면 ${sample.no}, 나사쪽 먼저 1차)</h2>
+  <section class="card" id="h-flow"><h2>프로그램 순서 (예: 도면 ${sample.no}, 머리쪽 먼저 → 2차 나사쪽 가공)</h2>
     <p class="small muted">공구 교환 전에는 <code>G28 U0. W0.</code> 로 원점 복귀합니다. 각 공구마다 회전수·절삭유를 다시 지령합니다.</p>
     <pre>${esc(prog)}</pre></section>
 

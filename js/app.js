@@ -123,7 +123,7 @@ function pageHome() {
         <li>소재: φ${STOCK.dia} × ${STOCK.len} (부품① 만 CNC 가공)</li>
         <li>공구: T01 외경 황삭 · T03 외경 정삭 · T05 홈(폭 ${STOCK.grooveW}) · T07 나사(60°)</li>
         <li>원점: 가공하는 끝면 중심 <code>X0 Z0</code> (공구 보정 방식), <code>G50 S_</code> = 최고 회전수 제한</li>
-        <li>가공 순서: 나사쪽 먼저 / 머리쪽 먼저 중 선택 → 뒤집어서 2차 가공</li>
+        <li>가공 순서: 기본은 머리쪽 먼저(1차 머리쪽 → 뒤집어서 2차 나사쪽), 나사쪽 먼저도 선택 가능</li>
       </ul>
       <p class="small muted" style="margin:.6em 0 0">진행: 가공 정답 <b>${passed}</b> / ${DRAWINGS.length} 도면 · <a href="#/help">G코드 도움말</a></p>
     </div>
@@ -284,18 +284,21 @@ function diffLines(a, b) {
 function pageSim(d) {
   document.title = `도면 ${d.no} 시뮬레이터 · CNC 선반 기능사 연습실`;
   app.className = 'wide';
-  let order = store.get(`order:${d.no}`, 'A');
+  const pkey = (o, i) => `prog:${d.no}:${o}:${i}`;
+  const getText = (o, i) => store.get(pkey(o, i), null) ?? template(d, o, i);
+  // 기본 순서: 머리쪽 먼저(1차 머리쪽 → 2차 나사쪽).
+  // 순서를 고른 적은 없지만 예전 기본값(나사쪽 먼저)으로 써 둔 프로그램이 있으면 그 순서로 연다
+  const wrote = (o) => [0, 1].some((i) => { const t = store.get(pkey(o, i), null); return t !== null && t !== template(d, o, i); });
+  let order = store.get(`order:${d.no}`, null) ?? (wrote('A') && !wrote('B') ? 'A' : 'B');
   let grip = store.get('grip', DEFAULT_GRIP);
   let speed = store.get('speed', 10);
   let cur = 0;
-  const pkey = (o, i) => `prog:${d.no}:${o}:${i}`;
-  const getText = (o, i) => store.get(pkey(o, i), null) ?? template(d, o, i);
   const t0 = (d.part1.threads || [])[0];
 
   app.innerHTML = `
     <div class="simbar">
       <h1>도면 ${d.no} · CNC 시뮬레이터</h1>
-      <label>가공 순서 <select id="order"><option value="A">나사쪽 먼저</option><option value="B">머리쪽 먼저</option></select></label>
+      <label>가공 순서 <select id="order"><option value="B">머리쪽 먼저</option><option value="A">나사쪽 먼저</option></select></label>
       <label title="척이 소재를 무는 길이">척 물림 <input id="grip" type="number" min="10" max="60" step="1"> mm</label>
       <button class="btn sm" id="bDwg">도면 보기</button>
       <a class="btn sm" href="#/d/${d.no}/quiz">퀴즈</a>
