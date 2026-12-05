@@ -75,6 +75,17 @@ function thumbSvg(d) {
     <path class="p1" d="${p1}"/><path class="p2" d="${ring(-1)}"/><path class="p2" d="${ring(1)}"/></svg>`;
 }
 
+// 첫 화면 캡슐 안의 부품① (세로로 세운 금속 느낌 그림)
+function heroPartSvg(d) {
+  const p1 = profileSvgPath(d.part1.segs, 1, 1, 0, 0);
+  const L = d.L;
+  return `<svg viewBox="-34 ${-(L + 4)} 68 ${L + 8}" aria-hidden="true">
+    <defs><linearGradient id="hpS" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6f7c88"/><stop offset=".2" stop-color="#c9d2da"/><stop offset=".4" stop-color="#f6f8fa"/>
+      <stop offset=".65" stop-color="#aeb8c2"/><stop offset="1" stop-color="#5d6975"/></linearGradient></defs>
+    <g transform="rotate(-90)"><path d="${p1}" fill="url(#hpS)" stroke="#3e4a55" stroke-width=".45" stroke-linejoin="round"/></g></svg>`;
+}
+
 function progressBadges(d) {
   const best = store.get(`best:${d.no}`, null);
   const qz = store.get(`quiz:${d.no}`, null);
@@ -105,37 +116,68 @@ window.addEventListener('hashchange', route);
 function pageHome() {
   document.title = 'CNC 선반 기능사 연습실';
   const passed = DRAWINGS.filter((d) => (store.get(`best:${d.no}`, null) || {}).pass).length;
+  const quizzed = DRAWINGS.filter((d) => store.get(`quiz:${d.no}`, null)).length;
+  const next = DRAWINGS.find((d) => !(store.get(`best:${d.no}`, null) || {}).pass) || DRAWINGS[0];
+  app.className = 'home';
   app.innerHTML = `
-  <section class="hero">
-    <div class="card">
-      <h1>컴퓨터응용선반기능사 실기 연습</h1>
-      <p>공개도면 30개로 <b>도면 읽기 → 프로그램 작성 → FANUC 시뮬레이션 → 자동 채점</b>까지 연습합니다. 작성한 프로그램은 이 기기의 브라우저에 자동 저장됩니다.</p>
-      <div class="steps">
-        <div class="step"><b>① 도면 보기</b>도면과 3D 모델로 형상을 이해합니다.</div>
-        <div class="step"><b>② 퀴즈</b>치수·나사·G코드를 확인합니다.</div>
-        <div class="step"><b>③ 프로그램 작성</b>1차·2차 가공 NC 프로그램을 씁니다.</div>
-        <div class="step"><b>④ 시뮬레이션·채점</b>가공 과정을 보고 도면과 비교합니다.</div>
+  <section class="hx">
+    <div class="hx-in">
+      <div class="hx-txt">
+        <span class="rule"></span>
+        <h1>컴퓨터응용선반기능사<br>실기 연습실</h1>
+        <p class="hx-lead">공개도면 30개로 <b>도면 읽기 → 프로그램 작성 → FANUC 시뮬레이션 → 자동 채점</b>까지 한 곳에서 연습합니다. 작성한 프로그램은 이 기기의 브라우저에 자동 저장됩니다.</p>
+        <div class="hx-cta">
+          <button class="btn primary lg" id="goList">도면 고르기</button>
+          <a class="btn ghost lg" href="#/help">G코드 도움말</a>
+        </div>
+        <p class="hx-prog">진행: 가공 정답 <b>${passed}</b> / ${DRAWINGS.length} 도면</p>
       </div>
+      <a class="hx-art" href="#/d/${next.no}" aria-label="다음 도전: 도면 ${next.no} 열기">
+        <span class="capsule">${heroPartSvg(next)}<span class="cap-lbl"><small>다음 도전</small>도면 ${next.no} →</span></span>
+      </a>
     </div>
-    <div class="card">
-      <h3>가공 조건 (이 사이트 기준)</h3>
-      <ul class="facts">
-        <li>소재: φ${STOCK.dia} × ${STOCK.len} (부품① 만 CNC 가공)</li>
-        <li>공구: T01 외경 황삭 · T03 외경 정삭 · T05 홈(폭 ${STOCK.grooveW}) · T07 나사(60°)</li>
-        <li>원점: 가공하는 끝면 중심 <code>X0 Z0</code> (공구 보정 방식), <code>G50 S_</code> = 최고 회전수 제한</li>
-        <li>가공 순서: 기본은 머리쪽 먼저(1차 머리쪽 → 뒤집어서 2차 나사쪽), 나사쪽 먼저도 선택 가능</li>
-      </ul>
-      <p class="small muted" style="margin:.6em 0 0">진행: 가공 정답 <b>${passed}</b> / ${DRAWINGS.length} 도면 · <a href="#/help">G코드 도움말</a></p>
-    </div>
+    <i class="leaf l1" aria-hidden="true"></i><i class="leaf l2" aria-hidden="true"></i><i class="leaf l3" aria-hidden="true"></i>
   </section>
-  <div class="grid">${DRAWINGS.map((d) => {
-    const t = (d.part1.threads || [])[0];
-    return `<a class="dcard" href="#/d/${d.no}">
-      <h3>도면 ${d.no}<span class="meta">L${nf(d.L)}</span></h3>
-      ${thumbSvg(d)}
-      <div class="meta">${t ? `M${t.d}×${t.p}` : ''} · 조립 ${nf(d.asmTotal)}mm</div>
-      <div class="badges">${progressBadges(d)}</div></a>`;
-  }).join('')}</div>`;
+  <svg class="wave" viewBox="0 0 1440 150" preserveAspectRatio="none" aria-hidden="true"><path d="M0,70 C220,140 430,30 720,62 C1010,94 1190,150 1440,48 L1440,150 L0,150 Z" style="fill:var(--bg)"/></svg>
+  <div class="wrap">
+    <section class="sec">
+      <div class="sec-h"><span class="rule"></span><h2>이렇게 연습해요</h2></div>
+      <div class="steps">
+        <div class="step dark"><span class="rule"></span><small>STEP 01</small><h3>도면 보기</h3><p>도면과 3D 모델로 형상을 이해합니다.</p></div>
+        <div class="step"><span class="rule"></span><small>STEP 02</small><h3>퀴즈</h3><p>치수·나사·G코드를 확인합니다.</p></div>
+        <div class="step"><span class="rule"></span><small>STEP 03</small><h3>프로그램 작성</h3><p>1차·2차 가공 NC 프로그램을 씁니다.</p></div>
+        <div class="step"><span class="rule"></span><small>STEP 04</small><h3>시뮬레이션·채점</h3><p>가공 과정을 보고 도면과 비교합니다.</p></div>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="panel-txt">
+        <span class="rule"></span>
+        <h2>가공 조건 <small>(이 사이트 기준)</small></h2>
+        <ul class="facts">
+          <li>소재: φ${STOCK.dia} × ${STOCK.len} (부품① 만 CNC 가공)</li>
+          <li>공구: T01 외경 황삭 · T03 외경 정삭 · T05 홈(폭 ${STOCK.grooveW}) · T07 나사(60°)</li>
+          <li>원점: 가공하는 끝면 중심 <code>X0 Z0</code> (공구 보정 방식), <code>G50 S_</code> = 최고 회전수 제한</li>
+          <li>가공 순서: 기본은 머리쪽 먼저(1차 머리쪽 → 뒤집어서 2차 나사쪽), 나사쪽 먼저도 선택 가능</li>
+        </ul>
+      </div>
+      <div class="arches">
+        <div class="arch"><b>${passed}<span> / ${DRAWINGS.length}</span></b><small>가공 정답</small></div>
+        <div class="arch"><b>${quizzed}<span> / ${DRAWINGS.length}</span></b><small>퀴즈 완료</small></div>
+      </div>
+    </section>
+    <section class="sec" id="list">
+      <div class="sec-h"><span class="rule"></span><h2>공개도면 ${DRAWINGS.length}개</h2><p class="muted">도면을 누르면 도면 보기 · 퀴즈 · 시뮬레이터로 들어갑니다.</p></div>
+      <div class="grid">${DRAWINGS.map((d) => {
+        const t = (d.part1.threads || [])[0];
+        return `<a class="dcard" href="#/d/${d.no}">
+          <h3>도면 ${d.no}<span class="meta">L${nf(d.L)}</span></h3>
+          ${thumbSvg(d)}
+          <div class="meta">${t ? `M${t.d}×${t.p}` : ''} · 조립 ${nf(d.asmTotal)}mm</div>
+          <div class="badges">${progressBadges(d)}</div></a>`;
+      }).join('')}</div>
+    </section>
+  </div>`;
+  $('#goList').onclick = () => $('#list').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   return null;
 }
 
