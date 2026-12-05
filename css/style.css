@@ -110,9 +110,6 @@ select, input[type=number] { font: inherit; padding: 5px 8px; border: 1px solid 
 .dhead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 10px; }
 .dhead h1 { margin: 0; }
 .dhead .btn.primary { margin-left: auto; }
-.dwg-wrap { position: relative; overflow: auto; max-height: 75vh; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; touch-action: pan-x pan-y pinch-zoom; }
-.dwg-wrap img { display: block; width: 100%; height: auto; transform-origin: 0 0; }
-.dwg-tools { display: flex; gap: 6px; margin: 8px 0; flex-wrap: wrap; align-items: center; }
 .two { display: grid; grid-template-columns: 1.6fr 1fr; gap: 16px; align-items: start; }
 .kv { width: 100%; border-collapse: collapse; font-size: .9rem; }
 .kv th, .kv td { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -140,7 +137,12 @@ details summary { cursor: pointer; color: var(--brand); }
 /* 퀴즈 + 도면 나란히 */
 .qsplit { display: grid; grid-template-columns: minmax(320px, 440px) minmax(0, 1fr); gap: 16px; align-items: start; }
 .qsplit .quiz, .qsplit .quiz-end { max-width: none; }
-.qdwg { position: sticky; top: calc(var(--qtop, 52px) + 10px); height: var(--qh, 70vh); min-height: 380px; }
+.qdwg { position: sticky; top: calc(var(--qtop, 52px) + 10px); height: var(--fillh, 70vh); min-height: 380px; }
+/* 도면 탭(창 아래 끝까지), 시뮬레이터의 도면 보기 창 */
+.dwg-note { margin: 0 0 8px; }
+.dwgfull { height: var(--fillh, 75vh); min-height: 420px; }
+.modal-box.wide { max-width: 1240px; }
+.dwgmodal { height: calc(92vh - 100px); height: calc(92dvh - 100px); min-height: 300px; }
 @media (max-width: 860px) {
   /* 휴대폰·좁은 화면: 도면을 위에 고정, 문제는 아래에서 스크롤 */
   .qsplit { display: flex; flex-direction: column; align-items: stretch; gap: 10px; }

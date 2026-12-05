@@ -152,7 +152,7 @@ export function mountDwgViewer(host, src, { alt = '', area = 'p1', foldable = fa
   const ready = () => {
     nw = img.naturalWidth || nw; nh = img.naturalHeight || nh;
     img.style.width = nw + 'px'; img.style.height = nh + 'px';
-    show(cur, false);
+    if (moved) apply(false); else show(cur, false);
   };
   img.style.width = nw + 'px'; img.style.height = nh + 'px';
   if (img.complete && img.naturalWidth) ready(); else img.addEventListener('load', ready, { once: true });
@@ -161,6 +161,22 @@ export function mountDwgViewer(host, src, { alt = '', area = 'p1', foldable = fa
   return {
     show,
     get area() { return cur; },
+    // 보던 위치 저장·복원 (창 크기가 달라도 같은 곳이 가운데 오도록 이미지 기준으로 저장)
+    getView() {
+      const [pw, ph] = size();
+      return { cur, moved, k: s * BASE_W / nw, cx: (pw / 2 - tx) / s / nw, cy: (ph / 2 - ty) / s / nh };
+    },
+    setView(v) {
+      if (!v) return;
+      cur = v.cur in DWG_AREAS ? v.cur : cur;
+      if (!v.moved) { show(cur, false); return; }
+      const [pw, ph] = size();
+      s = v.k * nw / BASE_W;
+      tx = pw / 2 - v.cx * nw * s;
+      ty = ph / 2 - v.cy * nh * s;
+      moved = true;
+      apply(false); mark();
+    },
     destroy() { ro.disconnect(); },
   };
 }

@@ -33,11 +33,16 @@ function toast(msg, ms = 2600) {
   clearTimeout(toast._t);
   toast._t = setTimeout(() => { t.hidden = true; }, ms);
 }
-function openModal(html, onMount) {
+function openModal(html, onMount, { wide = false, onClose } = {}) {
   const m = $('#modal');
   $('.modal-body', m).innerHTML = html;
+  $('.modal-box', m).classList.toggle('wide', wide);
   m.hidden = false;
-  const close = () => { m.hidden = true; $('.modal-body', m).innerHTML = ''; document.removeEventListener('keydown', key); };
+  const close = () => {
+    if (m.hidden) return;
+    if (onClose) onClose();
+    m.hidden = true; $('.modal-body', m).innerHTML = ''; document.removeEventListener('keydown', key);
+  };
   const key = (e) => { if (e.key === 'Escape') close(); };
   document.addEventListener('keydown', key);
   $('.modal-x', m).onclick = close;
@@ -46,6 +51,19 @@ function openModal(html, onMount) {
   return close;
 }
 const dwgImg = (d) => `img/dwg/dwg${String(d.no).padStart(2, '0')}.png`;
+
+// PC 화면에서 el 의 높이를 창 아래 끝까지 맞춘다(--fillh). 머리글 높이는 --qtop. 반환값: 정리 함수
+function fillHeight(el, min = 380) {
+  const fit = () => {
+    if (!el.isConnected) return;
+    const top = el.getBoundingClientRect().top + scrollY;
+    el.style.setProperty('--fillh', Math.max(min, innerHeight - top - 20) + 'px');
+    el.style.setProperty('--qtop', ($('.top')?.offsetHeight || 0) + 'px');
+  };
+  fit();
+  addEventListener('resize', fit);
+  return () => removeEventListener('resize', fit);
+}
 
 function thumbSvg(d) {
   const p1 = profileSvgPath(d.part1.segs, 1, 1, 0, 0);
@@ -181,15 +199,12 @@ function pageDrawing(d, tab0) {
     if ($('#dPrev')) $('#dPrev').href = `#/d/${d.no - 1}/${k}`;
     if ($('#dNext')) $('#dNext').href = `#/d/${d.no + 1}/${k}`;
     if (k === 'dwg') {
-      body.innerHTML = `<div class="dwg-tools"><span class="muted small">확대:</span>
-        ${[100, 150, 200, 300].map((z) => `<button class="btn sm${z === 100 ? ' on' : ''}" data-z="${z}">${z}%</button>`).join('')}
-        <a class="btn sm" href="${dwgImg(d)}" target="_blank" rel="noopener">새 창에서 열기</a></div>
-        <div class="dwg-wrap"><img src="${dwgImg(d)}" alt="공개도면 ${d.no} (부품①, 부품②, 조립도)"></div>
-        <p class="small muted">부품①(수나사 축)을 CNC 선반으로 가공합니다. 부품②(널링 너트)와 조립도는 3D 모델 탭에서 볼 수 있습니다.</p>`;
-      $$('[data-z]', body).forEach((b) => b.onclick = () => {
-        $$('[data-z]', body).forEach((x) => x.classList.toggle('on', x === b));
-        $('img', body).style.width = b.dataset.z + '%';
-      });
+      body.innerHTML = `<p class="small muted dwg-note">부품①(수나사 축)을 CNC 선반으로 가공합니다. 부품②(널링 너트)와 조립 모습은 3D 모델 탭에서도 볼 수 있습니다.</p>
+        <div class="dwgfull" id="dwgv"></div>`;
+      const host = $('#dwgv');
+      const unfit = fillHeight(host, 420);
+      const dv = mountDwgViewer(host, dwgImg(d), { alt: `공개도면 ${d.no} (부품①, 부품②, 조립도)`, area: 'p1' });
+      cleanup = () => { dv.destroy(); unfit(); };
     } else if (k === '3d') {
       body.innerHTML = `<div id="v3host"><div class="v3d" style="display:flex;align-items:center;justify-content:center"><span class="muted">3D 모델 불러오는 중…</span></div></div>
         <div class="card sec2d" style="margin-top:12px"><h3>조립 단면 (2D)</h3>${section2d(d)}<p class="small muted">회색: 부품① (L${nf(d.L)}), 갈색: 부품② — 부품② 가 x${nf(d.asmX)} 위치에서 나사로 결합, 조립 길이 ${nf(d.asmTotal)}mm</p></div>`;
@@ -203,16 +218,8 @@ function pageDrawing(d, tab0) {
     } else if (k === 'quiz') {
       // 문제 옆(휴대폰은 위)에 도면을 띄워 두고, 문제에 맞는 부분(부품①·②·조립도)으로 옮겨 준다
       body.innerHTML = `<div class="qsplit"><div id="qhost"></div><div class="qdwg" id="qdwg"></div></div>`;
-      const split = $('.qsplit', body);
-      const fitH = () => {
-        if (!split.isConnected) return removeEventListener('resize', fitH);
-        const top = split.getBoundingClientRect().top + scrollY;
-        split.style.setProperty('--qh', Math.max(380, innerHeight - top - 20) + 'px');
-        split.style.setProperty('--qtop', ($('.top')?.offsetHeight || 0) + 'px');
-      };
-      fitH();
-      addEventListener('resize', fitH);
-      const dv = mountDwgViewer($('#qdwg'), dwgImg(d), { alt: `공개도면 ${d.no}`, area: 'p1', foldable: true });
+      const unfit = fillHeight($('.qsplit', body));
+      const dv =mountDwgViewer($('#qdwg'), dwgImg(d), { alt: `공개도면 ${d.no}`, area: 'p1', foldable: true });
       const areaOf = (q) => (q.tag === 'G코드' ? null : q.tag === '부품②' ? 'p2' : q.tag === '조립' ? 'asm' : 'p1');
       mountQuiz($('#qhost'), d, {
         onQuestion: (q) => { const a = q && areaOf(q); if (a && a !== dv.area) dv.show(a); },
@@ -221,7 +228,7 @@ function pageDrawing(d, tab0) {
           if (!old || score / total > old.score / old.total) store.set(`quiz:${d.no}`, { score, total });
         },
       });
-      cleanup = () => { dv.destroy(); removeEventListener('resize', fitH); };
+      cleanup = () => { dv.destroy(); unfit(); };
     } else {
       body.innerHTML = `<div class="two"><div class="card">${machiningInfo(d)}</div>
         <div class="card"><h3>공구</h3><table class="kv">${Object.entries(TOOLS).map(([n, t]) => `<tr><th>T${String(n).padStart(2, '0')}${String(n).padStart(2, '0')}</th><td>${t.name}</td></tr>`).join('')}</table>
@@ -533,7 +540,15 @@ function pageSim(d) {
     ed.value = template(d, order, cur);
     dirty = true; save();
   };
-  $('#bDwg').onclick = () => openModal(`<h2>공개도면 ${d.no}</h2><div class="dwg-wrap" style="max-height:80vh"><img src="${dwgImg(d)}" alt="공개도면 ${d.no}"></div>`);
+  // 도면 보기 창: 확대·이동 가능, 닫았다 다시 열면 보던 위치 그대로
+  let dwgView = null;
+  $('#bDwg').onclick = () => {
+    let dv = null;
+    openModal(`<h2>공개도면 ${d.no}</h2><div class="dwgmodal"></div>`, (b) => {
+      dv = mountDwgViewer($('.dwgmodal', b), dwgImg(d), { alt: `공개도면 ${d.no}`, area: 'p1' });
+      dv.setView(dwgView);
+    }, { wide: true, onClose: () => { if (dv) { dwgView = dv.getView(); dv.destroy(); } } });
+  };
   $('#bModel').onclick = () => openModel();
 
   function openModel() {
