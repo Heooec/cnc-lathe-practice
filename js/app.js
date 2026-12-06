@@ -4,7 +4,8 @@ import { polyline, profileSvgPath, fmt } from './geom.js';
 import { NCEditor } from './editor.js';
 import { Job, SIDE_NAME, sidesOf, DEFAULT_GRIP } from './sim/runner.js';
 import { SimView } from './sim/view.js';
-import { gradeJob } from './grade.js';
+import { gradeJob, gradeDrill } from './grade.js';
+import { DRILLS, KIND_ORDER, KIND_INFO, LEVEL, drillById, drillHref, drillsOf, drillSketch, drillsGrid } from './drills.js';
 import { mountQuiz, threadDepth } from './quiz.js';
 import { mountDwgViewer } from './dwgview.js';
 import { TOOLS } from './nc/interp.js';
@@ -128,9 +129,12 @@ function route() {
   const m = h.match(/^#\/(?:(gn|sg)\/)?(d|sim)\/(\d+)(?:\/(\w+))?/);
   const hm = h.match(/^#\/(gn|sg)\/?$/);
   const hp = h.match(/^#\/(?:(gn|sg)\/)?help/);
+  const hb = h.match(/^#\/basic(?:\/(\w+))?/);
   app.className = '';
   let c = null, nav = '';
   if (hp) { c = COURSES[hp[1] || 'gn']; nav = 'help'; cleanup = pageHelp(c); }
+  else if (hb && hb[1] && drillById(hb[1])) { nav = 'basic'; cleanup = pageSim(drillById(hb[1])); }
+  else if (hb) { nav = 'basic'; cleanup = pageBasic(); }
   else if (m && COURSES[m[1] || 'gn'].drawings[+m[3] - 1]) {
     c = COURSES[m[1] || 'gn'];
     const d = c.drawings[+m[3] - 1];
@@ -157,6 +161,25 @@ const STEPS = `<div class="steps">
       </div>`;
 const passedOf = (c) => c.drawings.filter((d) => (store.get(`best:${d.key}`, null) || {}).pass).length;
 
+const drillsPassed = () => DRILLS.filter((d) => (store.get(`best:${d.key}`, null) || {}).pass).length;
+const ALL_DRILLS = KIND_ORDER.flatMap((k) => drillsOf(k));
+const nextDrill = () => ALL_DRILLS.find((d) => !(store.get(`best:${d.key}`, null) || {}).pass) || ALL_DRILLS[0];
+function basicCard() {
+  return `<a class="basic-card" href="#/basic">
+    <span class="basic-tag">처음이라면 여기부터</span>
+    <span class="basic-main"><b>CNC 선반과 친해지기</b><small>황삭 · 정삭 · 홈 · 나사 사이클을 하나씩, 프로그램 빈칸을 채우며 연습 (${DRILLS.length}문제, 두 과정 공통)</small></span>
+    <span class="basic-codes">${KIND_ORDER.map((k) => `<i>${KIND_INFO[k].code}</i>`).join('')}</span>
+    <span class="basic-foot"><span class="basic-prog">통과 <b>${drillsPassed()}</b> / ${DRILLS.length}</span><span class="btn primary">친해지기 시작 →</span></span>
+  </a>`;
+}
+function basicSection() {
+  return `<section class="sec" id="basicSec">
+      <div class="sec-h"><span class="rule"></span><h2>CNC 선반과 친해지기</h2><p class="muted">처음 배우는 학생은 여기부터 — 사이클 하나씩 프로그램 빈칸(□)을 채우고 시뮬레이션으로 확인합니다. (기능사·산업기사 공통)</p></div>
+      ${drillsGrid(store, { compact: true })}
+      <p class="sec-more"><a href="#/basic">친해지기 전체 보기 →</a></p>
+    </section>`;
+}
+
 // ---------- 첫 화면: 과정 선택 (기능사 / 산업기사)
 function pageChoose() {
   document.title = 'CNC 선반 실기 연습실 · 과정 선택';
@@ -175,7 +198,7 @@ function pageChoose() {
         <li>소재 φ${c.stock.dia} × ${c.stock.len}</li>
         <li>${c.summary}</li>
       </ul>
-      <span class="course-foot"><span class="course-prog">가공 정답 <b>${passed}</b> / ${n}</span><span class="btn primary">${c.short} 연습하기 →</span></span>
+      <span class="course-foot"><span class="course-prog">가공 정답 <b>${passed}</b> / ${n}</span><span class="btn primary">${c.short} 도전하기 →</span></span>
     </a>`;
   };
   const row = (k, a, b) => `<tr><th>${k}</th><td>${a}</td><td>${b}</td></tr>`;
@@ -186,8 +209,9 @@ function pageChoose() {
       <div class="hx-txt">
         <span class="rule"></span>
         <h1>CNC 선반 실기 연습실</h1>
-        <p class="hx-lead">어떤 시험을 연습할까요? 과정을 고르면 그 과정의 도면 목록으로 들어갑니다. 작성한 프로그램과 진행 기록은 과정마다 따로 저장됩니다.</p>
+        <p class="hx-lead">처음이라면 <b>CNC 선반과 친해지기</b>로 사이클을 하나씩 익히고, 그다음 시험 과정을 골라 도면에 도전하세요. 작성한 프로그램과 진행 기록은 과정마다 따로 저장됩니다.</p>
       </div>
+      ${basicCard()}
       <div class="courses">${card(COURSES.gn)}${card(COURSES.sg)}</div>
     </div>
     ${LEAVES}
@@ -209,6 +233,54 @@ function pageChoose() {
           ${row('나사', `도면마다 다름 (M${Math.min(...gd)}~M${Math.max(...gd)}, 피치 1.5·2)`, 'M16×2 (수나사 공차표)')}
           ${row('형상 특징', '오목·볼록 원호, 테이퍼, 홈', '각도로 주어진 테이퍼, 오목 원호(R3~R20), 폭/지름 홈')}
         </tbody></table></div>
+    </section>
+  </div>`;
+  return null;
+}
+
+// ---------- CNC 선반과 친해지기 (기초 연습 목록)
+function pageBasic() {
+  document.title = 'CNC 선반과 친해지기 · CNC 선반 실기 연습실';
+  app.className = 'home';
+  const nx = nextDrill();
+  const card = (d) => {
+    const b = store.get(`best:${d.key}`, null);
+    return `<a class="drcard" href="${drillHref(d)}">
+      <div class="drc-h"><span class="lvb l${d.level}">${d.level}단계 · ${LEVEL[d.level]}</span>${b ? `<span class="tag ${b.pass ? 'ok' : 'ng'}">${b.pass ? '통과' : b.score + '점'}</span>` : ''}</div>
+      <h3>${esc(d.title)}</h3>
+      ${drillSketch(d)}
+      <div class="meta">빈칸 ${d.blanks.length}개</div></a>`;
+  };
+  app.innerHTML = `
+  <section class="hx basic">
+    <div class="hx-in">
+      <div class="hx-txt">
+        <a class="hx-back" href="#/">← 과정 선택</a>
+        <span class="rule"></span>
+        <h1>CNC 선반과<br>친해지기</h1>
+        <p class="hx-lead">처음 배우는 학생을 위한 기초 연습입니다. <b>황삭 → 정삭 → 홈 → 나사</b> 순서로 사이클 하나씩, 프로그램의 빈칸(□)을 채우고 시뮬레이션으로 확인합니다.</p>
+        <div class="hx-cta"><a class="btn primary lg" href="${drillHref(nx)}">${nx.name} 시작 →</a><a class="btn ghost lg" href="#/help">G코드 도움말</a></div>
+        <p class="hx-prog">진행: 통과 <b>${drillsPassed()}</b> / ${DRILLS.length} 문제</p>
+      </div>
+      <ol class="hx-how">
+        <li><b>그림 보기</b><span>문제 그림의 Z 좌표와 지름(φ)을 읽습니다.</span></li>
+        <li><b>빈칸 채우기</b><span>[다음 빈칸 ▶] 을 누르면 □ 가 선택됩니다. 바로 숫자를 입력하세요.</span></li>
+        <li><b>힌트</b><span>막히면 [힌트 보기] — 하나씩 열립니다.</span></li>
+        <li><b>▶ 실행 · 채점</b><span>가공 모습을 보고, 통과하면 다음 단계로!</span></li>
+      </ol>
+    </div>
+    ${LEAVES}
+  </section>
+  ${WAVE}
+  <div class="wrap">
+    ${KIND_ORDER.map((k, i) => `
+    <section class="sec">
+      <div class="sec-h"><span class="rule"></span><h2><span class="kcode">${KIND_INFO[k].code}</span>${i + 1}. ${KIND_INFO[k].name}</h2><p class="muted">${KIND_INFO[k].desc} 공구: ${KIND_INFO[k].tool}</p></div>
+      <div class="dgrid">${drillsOf(k).map(card).join('')}</div>
+    </section>`).join('')}
+    <section class="sec">
+      <div class="card basic-end"><b>다 익혔다면?</b> 실제 시험 도면에 도전해 보세요.
+        <a class="btn primary" href="#/gn">기능사 도전하기 →</a><a class="btn" href="#/sg">산업기사 도전하기 →</a></div>
     </section>
   </div>`;
   return null;
@@ -249,6 +321,7 @@ function pageHome(c) {
       <div class="sec-h"><span class="rule"></span><h2>이렇게 연습해요</h2></div>
       ${STEPS}
     </section>
+    ${basicSection()}
     <section class="panel">
       <div class="panel-txt">
         <span class="rule"></span>
@@ -267,7 +340,7 @@ function pageHome(c) {
       </div>
     </section>
     <section class="sec" id="list">
-      <div class="sec-h"><span class="rule"></span><h2>${gn ? '공개도면' : '산업기사 도면'} ${DR.length}개</h2><p class="muted">도면을 누르면 도면 보기 · 퀴즈 · 시뮬레이터로 들어갑니다.</p></div>
+      <div class="sec-h"><span class="rule"></span><h2>${c.short} 도전하기!</h2><p class="muted">${gn ? '공개도면' : '산업기사 도면'} ${DR.length}개 — 도면을 누르면 도면 보기 · 퀴즈 · 시뮬레이터로 들어갑니다.</p></div>
       <div class="grid">${DR.map((d) => {
         const t = (d.part1.threads || [])[0];
         return `<a class="dcard" href="${dHref(d)}">
@@ -437,42 +510,51 @@ function diffLines(a, b) {
 }
 
 function pageSim(d) {
+  const isDrill = !!d.drill;                 // 기초 연습(친해지기): 한 번 세팅, 빈칸 채우기
   const c = courseOf(d);
-  document.title = `${d.name} 시뮬레이터 · ${c.short} · CNC 선반 실기 연습실`;
+  document.title = isDrill ? `${d.name} · CNC 선반과 친해지기` : `${d.name} 시뮬레이터 · ${c.short} · CNC 선반 실기 연습실`;
   app.className = 'wide';
-  const pkey = (o, i) => `prog:${d.key}:${o}:${i}`;
-  const getText = (o, i) => store.get(pkey(o, i), null) ?? template(d, o, i);
+  const pkey = (o, i) => (isDrill ? `prog:${d.key}` : `prog:${d.key}:${o}:${i}`);
+  const blankOf = (o, i) => (isDrill ? d.template : template(d, o, i));
+  const getText = (o, i) => store.get(pkey(o, i), null) ?? blankOf(o, i);
+  const nextD = isDrill ? ALL_DRILLS[ALL_DRILLS.indexOf(d) + 1] : null;
   // 기본 순서: 머리쪽 먼저(1차 머리쪽 → 2차 나사쪽).
   // 순서를 고른 적은 없지만 예전 기본값(나사쪽 먼저)으로 써 둔 프로그램이 있으면 그 순서로 연다
-  const wrote = (o) => [0, 1].some((i) => { const t = store.get(pkey(o, i), null); return t !== null && t !== template(d, o, i); });
-  let order = store.get(`order:${d.key}`, null) ?? (wrote('A') && !wrote('B') ? 'A' : 'B');
+  const wrote = (o) => [0, 1].some((i) => { const t = store.get(pkey(o, i), null); return t !== null && t !== blankOf(o, i); });
+  let order = isDrill ? 'A' : store.get(`order:${d.key}`, null) ?? (wrote('A') && !wrote('B') ? 'A' : 'B');
   // 척 물림은 과정마다 따로 기억 (기능사는 예전 키 'grip' 그대로)
   const gripKey = c.id === 'gn' ? 'grip' : `grip:${c.id}`;
-  const gripDef = c.grip || DEFAULT_GRIP;
-  let grip = store.get(gripKey, gripDef);
+  const gripDef = isDrill ? d.stock.grip : c.grip || DEFAULT_GRIP;
+  let grip = isDrill ? d.stock.grip : store.get(gripKey, gripDef);   // 기초 연습은 물림 고정
   let speed = store.get('speed', 10);
   let cur = 0;
   const t0 = (d.part1.threads || [])[0];
 
   app.innerHTML = `
     <div class="simbar">
-      <h1>${d.name} · CNC 시뮬레이터</h1>
-      <label>가공 순서 <select id="order"><option value="B">머리쪽 먼저</option><option value="A">나사쪽 먼저</option></select></label>
-      <label title="척이 소재를 무는 길이">척 물림 <input id="grip" type="number" min="10" max="60" step="1"> mm</label>
-      <button class="btn sm" id="bDwg">도면 보기</button>
-      <a class="btn sm" href="${dHref(d, 'quiz')}">퀴즈</a>
-      <a class="btn sm" href="${c.help}" target="_blank" rel="noopener">G코드 도움말</a>
+      <h1>${isDrill ? `${d.name} · ${esc(d.title)}` : `${d.name} · CNC 시뮬레이터`}</h1>
+      <label${isDrill ? ' hidden' : ''}>가공 순서 <select id="order"><option value="B">머리쪽 먼저</option><option value="A">나사쪽 먼저</option></select></label>
+      <label title="척이 소재를 무는 길이"${isDrill ? ' hidden' : ''}>척 물림 <input id="grip" type="number" min="10" max="60" step="1"> mm</label>
+      <button class="btn sm" id="bDwg">${isDrill ? '문제 그림' : '도면 보기'}</button>
+      ${isDrill ? `<a class="btn sm" href="#/basic">← 친해지기 목록</a>${nextD ? `<a class="btn sm" href="${drillHref(nextD)}">다음 문제 →</a>` : ''}` : `<a class="btn sm" href="${dHref(d, 'quiz')}">퀴즈</a>`}
+      <a class="btn sm" href="${isDrill ? '#/help' : c.help}" target="_blank" rel="noopener">G코드 도움말</a>
     </div>
     <div class="mobile-tabs"><button data-mt="code" class="on">코드 작성</button><button data-mt="view">가공 화면 · 결과</button></div>
     <div class="sim">
       <section class="pane" id="pCode">
         <div class="pane-h">
-          <div class="setup-tabs"><button data-s="0"></button><button data-s="1"></button></div>
+          <div class="setup-tabs"${isDrill ? ' hidden' : ''}><button data-s="0"></button><button data-s="1"></button></div>
+          ${isDrill ? '<b class="pane-t">프로그램</b>' : ''}
           <span style="flex:1"></span>
-          <button class="btn sm" id="bModel">모범 답안</button>
+          <button class="btn sm" id="bModel">${isDrill ? '정답 보기' : '모범 답안'}</button>
           <button class="btn sm" id="bReset" title="빈 틀로 되돌리기">새로</button>
           <button class="btn sm kp-toggle" id="bKp">NC 키패드</button>
         </div>
+        ${isDrill ? `<div class="dtask" id="dtask">
+          <div class="dt-h"><span class="dt-code">${d.code}</span><b>${d.level}단계 · ${esc(d.title)}</b><span style="flex:1"></span><button class="btn sm" id="bFold" aria-expanded="true">접기</button></div>
+          <div class="dt-body"><p class="dt-goal">${d.goal}</p>${drillSketch(d)}<ol class="dt-hints" id="hints"></ol></div>
+          <div class="dt-bar"><span id="blankCnt" class="dt-cnt"></span><span style="flex:1"></span><button class="btn sm" id="bHint">힌트 보기</button><button class="btn sm primary" id="bNextBlank">다음 빈칸 ▶</button></div>
+        </div>` : ''}
         <div class="edhost" id="edhost"></div>
         <div class="msgs" id="msgs"></div>
       </section>
@@ -498,7 +580,7 @@ function pageSim(d) {
       </section>
     </div>`;
 
-  const ed = new NCEditor($('#edhost'), { onChange: () => { dirty = true; saveSoon(); } });
+  const ed = new NCEditor($('#edhost'), { onChange: () => { dirty = true; saveSoon(); updateBlanks(); } });
   const view = new SimView($('#cv'));
   let job = null, playing = false, single = false, dirty = true, raf = 0, last = 0, saveT = 0;
 
@@ -523,13 +605,51 @@ function pageSim(d) {
     if (job && job.si === cur && !job.done) ed.setCurrent(job.state().line ?? -1, false); else ed.setCurrent(-1);
   };
 
+  // 기초 연습: 빈칸(□)·힌트
+  let hintN = 0;
+  const blankCount = () => (ed.value.match(/□/g) || []).length;
+  function updateBlanks() {
+    if (!isDrill) return;
+    const n = blankCount(), el = $('#blankCnt');
+    el.textContent = n ? `빈칸 ${n}개 남음` : '빈칸을 모두 채웠습니다 ✓ ▶ 실행!';
+    el.classList.toggle('ok', !n);
+  }
+  function renderHints() {
+    if (!isDrill) return;
+    $('#hints').innerHTML = d.hints.slice(0, hintN).map((h) => `<li>${h}</li>`).join('');
+    $('#bHint').textContent = hintN < d.hints.length ? `힌트 보기 (${hintN}/${d.hints.length})` : '힌트 모두 열림';
+    $('#bHint').disabled = hintN >= d.hints.length;
+  }
+  function nextBlank(fromStart = false) {
+    const ta = ed.ta, v = ta.value;
+    let i = fromStart ? -1 : v.indexOf('□', ta.selectionEnd);
+    if (i < 0) i = v.indexOf('□');
+    if (i < 0) { toast('빈칸을 모두 채웠습니다'); return; }
+    mobileTab('code');
+    ta.focus({ preventScroll: true });
+    ta.setSelectionRange(i, i + 1);
+    ed.scrollTo(v.slice(0, i).split('\n').length - 1);
+  }
+  function blanksReady() {
+    if (!isDrill || !blankCount()) return true;
+    nextBlank(true);   // 모바일에서는 코드 화면으로 넘어가므로 알림은 화면 전체 토스트로
+    toast(`빈칸(□)이 ${blankCount()}개 남아 있습니다 — 모두 채운 뒤 실행하세요`, 3500);
+    return false;
+  }
+
   // 메시지
   const lvName = { error: '알람', warn: '경고', info: '참고' };
-  const allMsgs = () => (job ? job.messages() : []);
+  let blankBuild = false;   // 빈칸이 남은 채로 만든 작업(빈 프로그램) — 문법 메시지를 보이지 않음
+  const allMsgs = () => (job && !blankBuild ? job.messages() : []);
   function refreshMarks() { ed.setMarks(allMsgs().filter((m) => m.si === cur)); }
   function showMsgs() {
+    if (blankBuild) {
+      $('#msgs').innerHTML = `<div class="msg info"><span class="lv">안내</span><span class="ln"></span><span>빈칸(□)을 모두 채우고 ▶ 실행하면 문법 검사 결과가 여기에 나옵니다.</span></div>`;
+      refreshMarks();
+      return;
+    }
     const ms = allMsgs().slice().sort((a, b) => ({ error: 0, warn: 1, info: 2 }[a.level] - { error: 0, warn: 1, info: 2 }[b.level]) || a.si - b.si || a.line - b.line);
-    $('#msgs').innerHTML = ms.map((m, k) => `<div class="msg ${m.level}" data-k="${k}"><span class="lv">${lvName[m.level]}</span><span class="ln">${m.si + 1}차 ${m.line + 1}행</span><span>${esc(m.text)}</span></div>`).join('');
+    $('#msgs').innerHTML = ms.map((m, k) => `<div class="msg ${m.level}" data-k="${k}"><span class="lv">${lvName[m.level]}</span><span class="ln">${isDrill ? '' : `${m.si + 1}차 `}${m.line + 1}행</span><span>${esc(m.text)}</span></div>`).join('');
     $$('#msgs .msg').forEach((el) => el.onclick = () => {
       const m = ms[+el.dataset.k];
       if (m.si !== cur) loadTab(m.si);
@@ -557,7 +677,7 @@ function pageSim(d) {
     $('#dro').innerHTML = `<div class="big">X <b>${s.x.toFixed(3)}</b>  Z <b>${s.z.toFixed(3)}</b></div>
       <div>${s.tool ? `T${String(s.tool).padStart(2, '0')} ${tool ? tool.name : ''}` : '공구 없음'}</div>
       <div>S ${s.sp ? s.rpm + ' rpm' : '정지'}  F ${s.kind === 'G00' ? '급속' : s.feed}${s.cool ? '  절삭유' : ''}</div>
-      <div>${job.si + 1}차 ${SIDE_NAME[su.side]}  ${s.line != null ? (s.line + 1) + '행' : ''}  ${mmss(s.time)}</div>`;
+      <div>${isDrill ? '' : `${job.si + 1}차 ${SIDE_NAME[su.side]}  `}${s.line != null ? (s.line + 1) + '행' : ''}  ${mmss(s.time)}</div>`;
   }
 
   // 실행
@@ -565,6 +685,8 @@ function pageSim(d) {
     save();
     const texts = [getText(order, 0), getText(order, 1)];
     texts[cur] = ed.value;
+    blankBuild = !!(isDrill && blankCount());
+    if (blankBuild) texts[0] = '';   // 빈칸이 남은 동안은 소재·척만 보여 줌 (□ 를 문법 오류로 표시하지 않음)
     job = new Job(d, order, texts, grip);
     dirty = false;
     view.setJob(job, false);
@@ -599,6 +721,7 @@ function pageSim(d) {
   }
   function play() {
     if (playing) { stop(); return; }
+    if (!blanksReady()) return;
     if (!job || dirty || job.done || job.alarm) build();
     single = false; playing = true; last = 0;
     setPlayBtn();
@@ -607,6 +730,7 @@ function pageSim(d) {
   }
   function stepBlock() {
     if (playing) stop();
+    if (!blanksReady()) return;
     if (!job || dirty || job.done || job.alarm) build();
     single = true; playing = true; last = 0;
     mobileTab('view');
@@ -615,6 +739,7 @@ function pageSim(d) {
   }
   function toEnd() {
     stop();
+    if (!blanksReady()) return;
     if (!job || dirty || job.done || job.alarm) build();
     const ev = job.finish();
     afterRun(ev);
@@ -622,14 +747,14 @@ function pageSim(d) {
   }
   function showAlarm() {
     const a = job.alarm;
-    banner(`알람 (${a.si + 1}차 ${a.line + 1}행): ${a.text}`, 'error');
+    banner(`알람 (${isDrill ? '' : `${a.si + 1}차 `}${a.line + 1}행): ${a.text}`, 'error');
     if (a.si !== cur) loadTab(a.si);
     ed.setCurrent(a.line, true);
     $('#result').classList.add('show');
-    $('#result').innerHTML = `<div class="score"><div class="num ng">알람</div><div><b>${esc(a.text)}</b><div class="muted small">${a.si + 1}차 가공 프로그램 ${a.line + 1}행. 아래 메시지 목록(코드 작성 화면)을 눌러 위치를 확인하고 고친 뒤 다시 실행하세요.</div></div></div>`;
+    $('#result').innerHTML = `<div class="score"><div class="num ng">알람</div><div><b>${esc(a.text)}</b><div class="muted small">${isDrill ? '' : `${a.si + 1}차 가공 `}프로그램 ${a.line + 1}행. 아래 메시지 목록(코드 작성 화면)을 눌러 위치를 확인하고 고친 뒤 다시 실행하세요.</div></div></div>`;
   }
   function finishGrade() {
-    const g = gradeJob(d, job);
+    const g = isDrill ? gradeDrill(d, job) : gradeJob(d, job);
     view.errors = g.shapeErrors;
     view.draw();
     const best = store.get(`best:${d.key}`, null);
@@ -639,19 +764,31 @@ function pageSim(d) {
     const zOf = (e) => {
       const f = e.side === 'A' ? (x) => x - d.L : (x) => -x;
       const a = f(e.x0), b = f(e.x1);
-      return `${SIDE_NAME[e.side]} 가공 Z${Math.max(a, b).toFixed(2)} ~ Z${Math.min(a, b).toFixed(2)}`;
+      return `${isDrill ? '' : SIDE_NAME[e.side] + ' 가공 '}Z${Math.max(a, b).toFixed(2)} ~ Z${Math.min(a, b).toFixed(2)}`;
     };
+    const rough = isDrill && d.kind === 'rough';
+    const okMsg = isDrill ? '통과! 잘했습니다 🎉' : '정답! 도면과 일치합니다 🎉';
+    const ngMsg = rough ? '정삭 여유가 맞지 않는 곳이 있습니다' : '도면과 다른 곳이 있습니다';
+    const tol = rough ? `허용: 남은 정삭 여유 ${d.allow.u} ±0.06 (지름), 형상 ±0.04 (반경). 황삭은 도면보다 정삭 여유만큼 크게 남기는 것이 목표입니다.`
+      : `허용: 지름 ±0.05, 나사 바깥지름 ${d.threadTable ? `${(d.threadTable.od + d.threadTable.odTol).toFixed(3)}~${d.threadTable.od.toFixed(3)} (나사 공차표)` : '−0.3~+0.02'}, 나사 골지름 d−1.4P ~ d−1.1P.${isDrill ? '' : ' 위치 x 는 도면 기준(머리쪽 끝면 0).'}`;
+    const left = isDrill ? DRILLS.length - drillsPassed() : 0;
+    const after = !isDrill ? '' : g.pass
+      ? (nextD ? `<p class="drill-next"><a class="btn primary" href="${drillHref(nextD)}">다음 문제: ${nextD.name} →</a></p>`
+        : left ? `<p class="drill-next">마지막 문제까지 왔습니다. 아직 통과하지 못한 문제가 ${left}개 있어요. <a class="btn primary" href="${drillHref(nextDrill())}">${nextDrill().name} 풀러 가기 →</a></p>`
+        : `<p class="drill-next">친해지기 ${DRILLS.length}문제를 모두 마쳤습니다! <a class="btn primary" href="#/">시험 도면에 도전하기 →</a></p>`)
+      : '<p class="drill-next small muted">힌트를 열어 보거나, 빨간 부분의 Z 위치를 확인해 고친 뒤 다시 실행하세요.</p>';
     $('#result').classList.add('show');
     $('#result').innerHTML = `
       <div class="score"><div class="num ${g.pass ? 'ok' : 'ng'}">${g.score}점</div>
-        <div><b>${g.pass ? '정답! 도면과 일치합니다 🎉' : '도면과 다른 곳이 있습니다'}</b>
-        <div class="muted small">형상 일치 ${(g.coverage * 100).toFixed(1)}% · 가공 시간 ${times} (1차/2차)${nWarn ? ` · 경고 ${nWarn}건 (메시지 확인)` : ''}</div></div></div>
-      ${g.shapeErrors.length ? `<div class="small" style="margin-bottom:8px"><b>형상 오류 구간</b> (화면의 빨간 띠):<br>${g.shapeErrors.slice(0, 8).map((e) => `· 도면 x ${e.x0.toFixed(2)}~${e.x1.toFixed(2)} (${zOf(e)}) <b>${e.kind}</b> 최대 ${(e.err * 2 >= 0 ? '+' : '') + (e.err * 2).toFixed(3)} (지름)`).join('<br>')}${g.shapeErrors.length > 8 ? '<br>…' : ''}</div>` : ''}
+        <div><b>${g.pass ? okMsg : ngMsg}</b>
+        <div class="muted small">형상 일치 ${(g.coverage * 100).toFixed(1)}% · 가공 시간 ${times}${isDrill ? '' : ' (1차/2차)'}${nWarn ? ` · 경고 ${nWarn}건 (메시지 확인)` : ''}</div></div></div>
+      ${g.shapeErrors.length ? `<div class="small" style="margin-bottom:8px"><b>형상 오류 구간</b> (화면의 빨간 띠):<br>${g.shapeErrors.slice(0, 8).map((e) => `· ${isDrill ? zOf(e) : `도면 x ${e.x0.toFixed(2)}~${e.x1.toFixed(2)} (${zOf(e)})`} <b>${e.kind}</b> 최대 ${(e.err * 2 >= 0 ? '+' : '') + (e.err * 2).toFixed(3)} (지름)`).join('<br>')}${g.shapeErrors.length > 8 ? '<br>…' : ''}</div>` : ''}
       <table class="rtable"><thead><tr><th>항목</th><th>목표</th><th>측정</th><th></th></tr></thead><tbody>
       ${g.items.map((i) => `<tr class="${i.ok ? '' : 'ngrow'}"><td>${esc(i.label)}<span class="pos">${esc(i.group)}${i.pos ? ' · ' + esc(i.pos) : ''}</span></td><td>${esc(i.target)}</td><td>${esc(i.measured)}${i.note ? `<div class="small muted">${esc(i.note)}</div>` : ''}</td><td class="${i.ok ? 'ok' : 'ng'}">${i.ok ? '✓' : '✗'}</td></tr>`).join('')}
       </tbody></table>
-      <p class="small muted">허용: 지름 ±0.05, 나사 바깥지름 ${d.threadTable ? `${(d.threadTable.od + d.threadTable.odTol).toFixed(3)}~${d.threadTable.od.toFixed(3)} (나사 공차표)` : '−0.3~+0.02'}, 나사 골지름 d−1.4P ~ d−1.1P. 위치 x 는 도면 기준(머리쪽 끝면 0).</p>`;
-    if (g.pass) banner('정답입니다! 도면과 일치합니다', 'ok', 4000);
+      ${after}
+      <p class="small muted">${tol}</p>`;
+    if (g.pass) banner(isDrill ? '통과! 다음 단계로 가 보세요' : '정답입니다! 도면과 일치합니다', 'ok', 4000);
     else banner(`채점 ${g.score}점 — 결과표와 빨간 영역을 확인하세요`, 'error', 4000);
   }
 
@@ -698,13 +835,19 @@ function pageSim(d) {
   let kp = false;
   $('#bKp').onclick = () => { kp = !kp; ed.setKeypad(kp); $('#bKp').classList.toggle('on', kp); };
   $('#bReset').onclick = () => {
-    if (!confirm(`${setupLabel(cur)} 프로그램을 지우고 빈 틀로 되돌릴까요?`)) return;
-    ed.value = template(d, order, cur);
+    if (!confirm(isDrill ? '프로그램을 처음 빈칸 상태로 되돌릴까요?' : `${setupLabel(cur)} 프로그램을 지우고 빈 틀로 되돌릴까요?`)) return;
+    ed.value = blankOf(order, cur);
     dirty = true; save();
+    hintN = 0; renderHints(); updateBlanks();
   };
   // 도면 보기 창: 확대·이동 가능, 닫았다 다시 열면 보던 위치 그대로
   let dwgView = null;
   $('#bDwg').onclick = () => {
+    if (isDrill) {
+      openModal(`<h2>${d.name} · ${esc(d.title)}</h2><p>${d.goal}</p><div class="sketch-big">${drillSketch(d, { big: true })}</div>
+        <p class="small muted">소재 φ${d.stock.dia}, 끝면(Z0)은 이미 깎여 있습니다. 숫자는 프로그램에 쓰는 좌표(Z)와 지름(φ = X 값)입니다.</p>`, () => {}, { wide: true });
+      return;
+    }
     let dv = null;
     openModal(`<h2>${d.name}</h2><div class="dwgmodal"></div>`, (b) => {
       dv = mountDwgViewer($('.dwgmodal', b), dwgImg(d), { alt: d.name, areas: c.areas, area: c.mainArea });
@@ -712,15 +855,24 @@ function pageSim(d) {
     }, { wide: true, onClose: () => { if (dv) { dwgView = dv.getView(); dv.destroy(); } } });
   };
   $('#bModel').onclick = () => openModel();
+  if (isDrill) {
+    $('#bNextBlank').onclick = () => nextBlank();
+    $('#bHint').onclick = () => { hintN = Math.min(d.hints.length, hintN + 1); renderHints(); };
+    $('#bFold').onclick = () => {
+      const f = $('#dtask').classList.toggle('fold');
+      $('#bFold').textContent = f ? '펼치기' : '접기';
+      $('#bFold').setAttribute('aria-expanded', String(!f));
+    };
+  }
 
   function openModel() {
     save();
     let si = cur;
     const gate = !store.get(`seenModel:${d.key}`, false);
-    openModal(`<h2>모범 답안 · ${d.name} (${order === 'A' ? '나사쪽 먼저' : '머리쪽 먼저'})</h2>
-      <div id="mgate" ${gate ? '' : 'hidden'}><p>먼저 스스로 작성해 보세요. 모범 답안을 보면 학습 효과가 줄어듭니다.</p><button class="btn primary" id="mShow">그래도 보기</button></div>
+    openModal(`<h2>${isDrill ? `정답 · ${d.name}` : `모범 답안 · ${d.name} (${order === 'A' ? '나사쪽 먼저' : '머리쪽 먼저'})`}</h2>
+      <div id="mgate" ${gate ? '' : 'hidden'}><p>${isDrill ? '먼저 힌트를 보면서 스스로 채워 보세요. 정답을 바로 보면 연습 효과가 줄어듭니다.' : '먼저 스스로 작성해 보세요. 모범 답안을 보면 학습 효과가 줄어듭니다.'}</p><button class="btn primary" id="mShow">그래도 보기</button></div>
       <div id="mbody" ${gate ? 'hidden' : ''}>
-        <div class="row" style="margin-bottom:8px"><div class="setup-tabs" id="mtabs"><button data-s="0">${setupLabel(0)}</button><button data-s="1">${setupLabel(1)}</button></div>
+        <div class="row" style="margin-bottom:8px"><div class="setup-tabs" id="mtabs"${isDrill ? ' hidden' : ''}><button data-s="0">${setupLabel(0)}</button><button data-s="1">${setupLabel(1)}</button></div>
           <label class="small"><input type="radio" name="mv" value="diff" checked> 내 프로그램과 비교</label>
           <label class="small"><input type="radio" name="mv" value="full"> 모범 답안만</label>
           <span style="flex:1"></span><button class="btn sm" id="mCopy">편집기에 넣기</button></div>
@@ -728,7 +880,7 @@ function pageSim(d) {
         <p class="small muted">비교: <span style="color:var(--ok)">+ 초록</span> = 모범 답안에만 있는 줄, <span style="color:var(--ng)">− 빨강</span> = 내 프로그램에만 있는 줄 (공백·주석은 무시). 모범 답안 외에도 정답이 될 수 있는 방법은 여러 가지입니다.</p>
         ${t0 ? `<p class="small muted">나사 M${t0.d}×${t0.p}: 바깥지름 φ${(t0.d - 0.15).toFixed(2)} 로 가공, 골지름 φ${(t0.d - 2 * threadDepth(t0.p)).toFixed(2)} (h = 0.6134P = ${threadDepth(t0.p).toFixed(2)}).</p>` : ''}
       </div>`, (box) => {
-      const model = (i) => (i === 0 ? d.programs[order].first : d.programs[order].second).replace(/\n$/, '');
+      const model = (i) => (isDrill ? d.answer : i === 0 ? d.programs[order].first : d.programs[order].second).replace(/\n$/, '');
       const render = () => {
         $$('#mtabs button', box).forEach((b) => b.classList.toggle('on', +b.dataset.s === si));
         const mode = $('input[name=mv]:checked', box).value;
@@ -744,6 +896,7 @@ function pageSim(d) {
         if (!confirm(`${setupLabel(si)} 편집기 내용을 모범 답안으로 바꿀까요? (지금 내용은 사라집니다)`)) return;
         store.set(pkey(order, si), model(si));
         if (si === cur) { ed.value = model(si); } else loadTab(si);
+        updateBlanks();
         dirty = true;
         render();
         toast('모범 답안을 편집기에 넣었습니다');
@@ -754,6 +907,8 @@ function pageSim(d) {
 
   ed.value = getText(order, 0);
   renderTabs();
+  updateBlanks();
+  renderHints();
   build();          // 처음 소재·척 표시 + 문법 검사 결과
   view.fit();
   updateDro();

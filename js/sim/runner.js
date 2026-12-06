@@ -3,6 +3,7 @@ import { parseProgram } from '../nc/parser.js';
 import { interpret, HOME } from '../nc/interp.js';
 import { Material, frameOf, Executor, moveTime, movePoint, rpmOf } from './machine.js';
 import { STOCK } from '../data/drawings.js';
+import { makeRadiusFn } from '../geom.js';
 
 export const SIDE_NAME = { A: '나사쪽', B: '머리쪽' };
 export const sidesOf = (order) => (order === 'A' ? ['A', 'B'] : ['B', 'A']);
@@ -20,6 +21,15 @@ export function stockFor(dwg, side) {
   const xe = fr.zToX(S.face1);
   const xo = side === 'A' ? xe - S.len : xe + S.len;
   m.setStock(Math.min(xe, xo), Math.max(xe, xo), S.dia / 2);
+  // 기초 연습(홈·나사): 이미 바깥지름이 깎인 소재에서 시작
+  if (dwg.start && dwg.start.segs) {
+    const R = makeRadiusFn(dwg.start.segs);
+    for (let i = Math.max(0, Math.ceil(m.idx(0))); i < m.n; i++) {
+      const x = m.xAt(i);
+      if (x > dwg.L + 1e-9) break;
+      if (m.r[i] > 0) m.r[i] = Math.min(m.r[i], R(x));
+    }
+  }
   return m;
 }
 
@@ -28,7 +38,9 @@ export class Job {
     this.dwg = dwg;
     this.order = order;
     this.grip = grip;
-    this.setups = sidesOf(order).map((side, i) => {
+    // 기초 연습은 한 번 세팅(끝면 쪽)만
+    const sides = dwg.drill ? ['A'] : sidesOf(order);
+    this.setups = sides.map((side, i) => {
       const comp = compile(texts[i]);
       let t = 0;
       const tEnd = comp.moves.map((m) => (t += (m._t = moveTime(m))));

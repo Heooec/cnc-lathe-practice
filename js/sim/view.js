@@ -46,6 +46,8 @@ export class SimView {
   fit(mode = 'work') {
     if (!this.w) return;
     let z0 = -105, z1 = 12, r0 = -36, r1 = 40;
+    const dw = this.job && this.job.dwg;
+    if (dw && dw.drill) { z0 = -(dw.L + 18); z1 = 10; r0 = -26; r1 = 30; }   // 기초 연습: 짧은 공작물
     if (mode === 'all') { z0 = -110; z1 = 160; r0 = -40; r1 = 105; }
     const s = Math.min(this.w / (z1 - z0), this.h / (r1 - r0));
     this.scale = s;

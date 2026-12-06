@@ -16,6 +16,8 @@ export function gradeJob(dwg, job) {
   const R = makeRadiusFn(dwg.part1.segs);
   const walls = wallXs(dwg.part1.segs);
   const L = dwg.L;
+  // 위치 표시: 시험 도면은 도면 x, 친해지기는 프로그램에 쓰는 Z 좌표
+  const span = (a, b) => (dwg.drill ? `Z${r2(b - L)} ~ Z${r2(a - L)}` : `x ${a}~${b}`);
   const thrSpecs = dwg.part1.threads || [];
   // 나사 바깥지름 허용: 산업기사는 도면의 나사 공차표(예: M16×2 외경 15.962, 0/−0.28), 기능사는 호칭 −0.3 ~ +0.02
   //   (호칭 기준 차이로 적용 → 나사 끝 모따기 구간에서도 같은 폭)
@@ -59,10 +61,10 @@ export function gradeJob(dwg, job) {
     side: (b.x0 + b.x1) / 2 <= dwg.headEnd ? 'B' : 'A',
   }));
 
-  // 2) 길이·끝면
+  // 2) 길이·끝면 (기초 연습은 끝면이 이미 완성돼 있어 생략)
   const ext = mat.extent();
   const items = [];
-  if (!ext) {
+  if (dwg.drill) { /* 생략 */ } else if (!ext) {
     items.push({ group: '길이', label: '전체 길이', target: `${L}`, measured: '소재 없음', ok: false });
   } else {
     const faceLo = ext.xlo - mat.dx, faceHi = ext.xhi + mat.dx;
@@ -85,7 +87,7 @@ export function gradeJob(dwg, job) {
     const js = pts.map((x) => ({ x, ...judge(x) }));
     const ok = js.every((j) => j.ok);
     const worst = js.reduce((w, j) => (Math.abs(j.err) > Math.abs(w.err) ? j : w), js[0]);
-    const pos = `x ${f.x0}~${f.x1}`;
+    const pos = span(f.x0, f.x1);
     if (f.kind === 'cyl') {
       const g = grooveOf(f);
       const dMeas = 2 * worst.ra;
@@ -112,7 +114,7 @@ export function gradeJob(dwg, job) {
     const label = `M${t.d}×${t.p}`;
     const zones = job.threads.filter((z) => z.hi >= t.x0 && z.lo <= t.x1);
     if (!zones.length) {
-      items.push({ group: '나사', label, pos: `x ${t.x0}~${t.x1}`, target: '나사 가공', measured: '없음', ok: false });
+      items.push({ group: '나사', label, pos: span(t.x0, t.x1), target: '나사 가공', measured: '없음', ok: false });
       continue;
     }
     const wrongLead = zones.find((z) => Math.abs(z.lead - t.p) > 1e-6);
@@ -121,9 +123,9 @@ export function gradeJob(dwg, job) {
     const dMin = 2 * rMin;
     const minLo = t.d - 1.4 * t.p, minHi = t.d - 1.1 * t.p;
     const cover = lo <= t.x0 + t.p + 1e-6 && hi >= t.x1 - t.p - 1e-6;
-    items.push({ group: '나사', label: `${label} 피치(리드)`, pos: `x ${t.x0}~${t.x1}`, target: `${t.p}`, measured: wrongLead ? `${wrongLead.lead}` : `${t.p}`, ok: !wrongLead });
-    items.push({ group: '나사', label: `${label} 골지름`, pos: `x ${t.x0}~${t.x1}`, target: `${f2(minLo)} ~ ${f2(minHi)}`, measured: f2(dMin), ok: dMin >= minLo - 1e-6 && dMin <= minHi + 1e-6 });
-    items.push({ group: '나사', label: `${label} 나사 길이`, pos: `x ${t.x0}~${t.x1}`, target: `${r2(t.x1 - t.x0)}`, measured: `x ${f2(Math.max(lo, 0))}~${f2(Math.min(hi, L))}`, ok: cover });
+    items.push({ group: '나사', label: `${label} 피치(리드)`, pos: span(t.x0, t.x1), target: `${t.p}`, measured: wrongLead ? `${wrongLead.lead}` : `${t.p}`, ok: !wrongLead });
+    items.push({ group: '나사', label: `${label} 골지름`, pos: span(t.x0, t.x1), target: `${f2(minLo)} ~ ${f2(minHi)}`, measured: f2(dMin), ok: dMin >= minLo - 1e-6 && dMin <= minHi + 1e-6 });
+    items.push({ group: '나사', label: `${label} 나사 길이`, pos: span(t.x0, t.x1), target: `${r2(t.x1 - t.x0)}`, measured: dwg.drill ? span(f2(Math.max(lo, 0)), f2(Math.min(hi, L))) : `x ${f2(Math.max(lo, 0))}~${f2(Math.min(hi, L))}`, ok: cover });
   }
 
   // 5) 알람
@@ -140,4 +142,51 @@ export function gradeJob(dwg, job) {
     score,
     pass: shapeOk && items.every((i) => i.ok),
   };
+}
+
+// 기초 연습 채점: 황삭은 '정삭 여유가 고르게 남았는지', 나머지(정삭·홈·나사)는 도면 형상 그대로 비교
+export function gradeDrill(dwg, job) {
+  if (dwg.kind !== 'rough') return gradeJob(dwg, job);
+  const mat = job.mat;
+  const R = makeRadiusFn(dwg.part1.segs);
+  const { u, w } = dwg.allow;
+  const rs = dwg.stock.dia / 2;
+  const L = dwg.L;
+  const walls = wallXs(dwg.part1.segs);
+  // G71 은 형상을 (X +U, Z +W) 만큼 옮긴 윤곽까지 깎는다
+  const exp = (x) => Math.min(rs, R(x - w) + u / 2);
+  const skip = (x) => x < 0.3 || x > L - 0.3 || walls.some((wx) => x >= wx - 0.15 && x <= wx + w + 0.15)
+    || Math.abs(exp(x + 0.05) - exp(x - 0.05)) > 0.12;   // 가파른 곳(원호 끝 등)은 격자 오차가 커서 제외
+  const TOL = 0.04;
+  const bad = [];
+  let total = 0, good = 0;
+  for (let x = 0; x <= L + 1e-9; x += STEP) {
+    if (skip(x)) continue;
+    const ra = mat.radiusAt(x), e = ra - exp(x);
+    total++;
+    if (Math.abs(e) <= TOL) { good++; continue; }
+    const last = bad[bad.length - 1];
+    const sign = e > 0 ? 1 : -1;
+    if (last && x - last.x1 <= STEP * 1.5 + 0.07 && last.sign === sign) {
+      last.x1 = x;
+      if (Math.abs(e) > Math.abs(last.err)) last.err = e;
+    } else bad.push({ x0: x, x1: x, err: e, sign });
+  }
+  const shapeErrors = bad.map((b) => ({ x0: b.x0, x1: b.x1, err: b.err, kind: b.sign > 0 ? '덜 깎임' : '더 깎임', side: 'A' }));
+  const items = [];
+  const alarmOk = !job.alarm;
+  items.push({ group: '프로그램', label: '알람 없이 끝까지 실행', target: 'M30', measured: alarmOk ? (job.done ? '완료' : '미완료') : '알람', ok: alarmOk && job.done });
+  // 깎은 지름마다 남은 정삭 여유(지름)
+  for (const f of dwg.features || []) {
+    if (f.kind !== 'cyl' || Math.abs(f.d / 2 - rs) < 1e-6) continue;
+    const xm = (f.x0 + f.x1) / 2;
+    const left = 2 * (mat.radiusAt(xm) - R(xm));
+    items.push({ group: '정삭 여유', label: `φ${f.d} 부분에 남은 여유`, pos: `Z${r2(f.x1 - L)} ~ Z${r2(f.x0 - L)}`,
+      target: `${u.toFixed(2)} (지름)`, measured: left.toFixed(2), ok: Math.abs(left - u) <= 0.06,
+      note: left < u - 0.06 ? (left < 0.01 ? '정삭 여유 없이 깎였습니다' : '여유가 너무 적습니다') : left > u + 0.06 ? '덜 깎였습니다' : '' });
+  }
+  const passed = items.filter((i) => i.ok).length;
+  const shapeOk = shapeErrors.length === 0;
+  const score = Math.round((100 * (passed + (shapeOk ? 1 : 0))) / (items.length + 1));
+  return { items, shapeErrors, shapeOk, coverage: total ? good / total : 0, score, pass: shapeOk && items.every((i) => i.ok) };
 }

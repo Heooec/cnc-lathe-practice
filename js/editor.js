@@ -25,6 +25,7 @@ export function highlightNC(line) {
       continue;
     }
     if (ch === ';') { out += '<span class="t-eob">;</span>'; i++; continue; }
+    if (ch === '□') { out += '<span class="t-blank">□</span>'; i++; continue; }   // 기초 연습 빈칸
     out += esc(ch);
     i++;
   }
