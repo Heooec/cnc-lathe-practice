@@ -12,6 +12,7 @@ import { TOOLS } from './nc/interp.js';
 import { helpHtml } from './help.js';
 
 const app = document.getElementById('app');
+const MILL_URL = 'https://heooec.github.io/cnc-milling-practice/';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -233,6 +234,10 @@ function pageChoose() {
           ${row('나사', `도면마다 다름 (M${Math.min(...gd)}~M${Math.max(...gd)}, 피치 1.5·2)`, 'M16×2 (수나사 공차표)')}
           ${row('형상 특징', '오목·볼록 원호, 테이퍼, 홈', '각도로 주어진 테이퍼, 오목 원호(R3~R20), 폭/지름 홈')}
         </tbody></table></div>
+    </section>
+    <section class="sec">
+      <div class="card basic-end"><b>머시닝센터(밀링)도 연습하나요?</b> 컴퓨터응용밀링기능사 공개도면 30개 연습실로 가 보세요.
+        <a class="btn" href="${MILL_URL}" target="_blank" rel="noopener">컴퓨터응용밀링기능사 실기 연습실 ↗</a></div>
     </section>
   </div>`;
   return null;
