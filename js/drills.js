@@ -1,4 +1,4 @@
-// 'CNC 선반과 친해지기' 기초 연습: 황삭(G71)·정삭(G70)·홈(G75)·나사(G76) × 3단계
+// 'CNC 선반과 친해지기' 기초 연습: 황삭(G71)·정삭(G70)·홈(G01·G04)·나사(G76) × 3단계
 // 데이터는 tools/gen_drills.py 가 만든 data/drills.js. 여기서는 화면용 정보와 작은 치수 그림.
 import { DRILLS, DRILL_STOCK } from './data/drills.js';
 import { profileSvgPath, polyline, topSegs } from './geom.js';
@@ -7,7 +7,7 @@ export const KIND_ORDER = ['rough', 'finish', 'groove', 'thread'];
 export const KIND_INFO = {
   rough: { name: '황삭 사이클', code: 'G71', tool: 'T0101 외경 황삭', desc: '소재를 크게 깎아 내고 정삭 여유를 남깁니다.' },
   finish: { name: '정삭 사이클', code: 'G70', tool: 'T0303 외경 정삭', desc: '황삭한 형상을 정삭 공구로 도면 치수대로 마무리합니다.' },
-  groove: { name: '홈 가공', code: 'G75', tool: 'T0505 홈 바이트(폭 3)', desc: '홈 바이트로 정해진 폭·지름의 홈을 팝니다.' },
+  groove: { name: '홈 가공', code: 'G01·G04', tool: 'T0505 홈 바이트(폭 3)', desc: '홈 바이트를 G01 로 찔러 넣고 G04 로 바닥에서 멈춰 홈을 팝니다.' },
   thread: { name: '나사 가공', code: 'G76', tool: 'T0707 나사 바이트', desc: '나사 바이트로 여러 번 나눠 깎아 나사를 만듭니다.' },
 };
 export const LEVEL = ['', '쉬움', '보통', '도전'];

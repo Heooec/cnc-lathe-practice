@@ -345,7 +345,7 @@ export function interpret(parsed) {
       if (!KNOWN_G.has(g)) throw new Alarm(b.line, `G${g} 는 지원하지 않는 G코드입니다.`);
     }
     if (gs.includes(20)) throw new Alarm(b.line, 'G20(인치)은 지원하지 않습니다. G21(mm)을 사용하세요.');
-    if ([72, 73, 74].some((g) => gs.includes(g))) throw new Alarm(b.line, `G${gs.find((g) => [72, 73, 74].includes(g))} 사이클은 아직 지원하지 않습니다. G71/G70, G75 를 사용하세요.`);
+    if ([72, 73, 74].some((g) => gs.includes(g))) throw new Alarm(b.line, `G${gs.find((g) => [72, 73, 74].includes(g))} 사이클은 아직 지원하지 않습니다. G71/G70 을 쓰고, 홈은 G01 + G04 로 가공하세요.`);
     if (gs.some((g) => [41, 42].includes(g))) info(b.line, '인선 R 보정(G41/G42)은 시뮬레이터에서 날끝 R0(이상적인 점)으로 계산합니다.', 'g4142');
     if (gs.some((g) => g >= 54 && g <= 59)) info(b.line, '공작물 좌표계(G54~G59)는 공구보정 방식 원점(Z0 = 끝면)과 같다고 봅니다.', 'g54');
     if (gs.includes(98)) st.feedRev = false;
@@ -410,7 +410,9 @@ export function interpret(parsed) {
       rapid(b.line, t.hasX ? HOME.x : st.x, t.hasZ ? HOME.z : st.z, 'G28');
     } else if (gs.includes(4)) {
       const P = word(b, 'P'), X = word(b, 'X'), U = word(b, 'U');
+      if (P && P.dot) throw new Alarm(b.line, `G04 P 에는 소수점을 쓰지 않습니다 (P 는 1/1000초 단위: P1000 = 1초). P${P.raw} → P${Math.round(P.v * 1000)} 처럼 쓰세요.`);
       const sec = P ? P.v / 1000 : X ? X.v : U ? U.v : 0;
+      if (!(sec > 0)) warn(b.line, 'G04 에 멈출 시간이 없습니다 (예: G04 P1000; = 1초).');
       push({ k: 'DWELL', a: { x: st.x, z: st.z }, b: { x: st.x, z: st.z }, sec, line: b.line, s: snap() });
     } else if (gs.includes(71)) {
       const P = word(b, 'P'), Q = word(b, 'Q');
@@ -439,6 +441,7 @@ export function interpret(parsed) {
       rapid(b.line, start.x, start.z, 'G70');
       st.mot = motSave === 1 || motSave === 2 || motSave === 3 ? 0 : motSave;
     } else if (gs.includes(75)) {
+      info(b.line, '이 연습실은 홈을 G75 대신 G01 로 찔러 넣고 G04 P1000 으로 바닥에서 멈춰 가공합니다 (도움말 "홈 가공" 참고).', 'g75');
       const X = word(b, 'X') || word(b, 'U');
       if (!X) {
         const R = word(b, 'R');
