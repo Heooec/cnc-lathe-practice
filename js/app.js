@@ -10,6 +10,7 @@ import { mountQuiz, threadDepth } from './quiz.js';
 import { mountDwgViewer } from './dwgview.js';
 import { TOOLS } from './nc/interp.js';
 import { helpHtml } from './help.js';
+import { pageOps, opsCard } from './ops/ui.js';
 
 const app = document.getElementById('app');
 const MILL_URL = 'https://heooec.github.io/cnc-milling-practice/';
@@ -121,7 +122,7 @@ function progressBadges(d) {
 
 // ---------- 라우터
 // 주소: #/ 과정 선택 · #/gn, #/sg 도면 목록 · #/d/7, #/sim/7 기능사(예전 주소 그대로) · #/sg/d/7, #/sg/sim/7 산업기사
-//       #/help, #/sg/help 도움말
+//       #/help, #/sg/help 도움말 · #/op, #/op/7-3 기계 조작 연습 (#/op/7-3/play: 모션 바로 재생)
 let cleanup = null;
 function route() {
   if (cleanup) { try { cleanup(); } catch { /* */ } cleanup = null; }
@@ -131,9 +132,11 @@ function route() {
   const hm = h.match(/^#\/(gn|sg)\/?$/);
   const hp = h.match(/^#\/(?:(gn|sg)\/)?help/);
   const hb = h.match(/^#\/basic(?:\/(\w+))?/);
+  const ho = h.match(/^#\/op(?:\/([\w-]+)(?:\/(play))?)?\/?$/);
   app.className = '';
   let c = null, nav = '';
   if (hp) { c = COURSES[hp[1] || 'gn']; nav = 'help'; cleanup = pageHelp(c); }
+  else if (ho) { nav = 'op'; cleanup = pageOps(app, store, ho[1], { wave: WAVE, leaves: LEAVES, play: !!ho[2] }); }
   else if (hb && hb[1] && drillById(hb[1])) { nav = 'basic'; cleanup = pageSim(drillById(hb[1])); }
   else if (hb) { nav = 'basic'; cleanup = pageBasic(); }
   else if (m && COURSES[m[1] || 'gn'].drawings[+m[3] - 1]) {
@@ -213,6 +216,7 @@ function pageChoose() {
         <p class="hx-lead">처음이라면 <b>CNC 선반과 친해지기</b>로 사이클을 하나씩 익히고, 그다음 시험 과정을 골라 도면에 도전하세요. 작성한 프로그램과 진행 기록은 과정마다 따로 저장됩니다.</p>
       </div>
       ${basicCard()}
+      ${opsCard(store)}
       <div class="courses">${card(COURSES.gn)}${card(COURSES.sg)}</div>
     </div>
     ${LEAVES}
