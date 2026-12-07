@@ -542,3 +542,9 @@ details summary { cursor: pointer; color: var(--brand); }
 @media (max-width: 420px) { .nav a { padding: 6px 8px; font-size: .85rem; } .drills { gap: 10px; } .dk { padding: 16px 14px; } }
 @media (prefers-color-scheme: dark) { .t-blank { background: #6b5500; color: #ffe9a8; box-shadow: inset 0 0 0 1px #c9a227; } }
 .nav a.nav-ext { opacity: .8; }
+/* 첫 페이지(heooec.github.io: 선반·밀링 고르기)로 가는 링크 */
+.nav a.nav-home { display: inline-flex; align-items: center; gap: 6px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35); }
+.nav a.nav-home svg { width: 16px; height: 16px; flex: none; }
+@media (max-width: 1000px) { .nav a.nav-home .nav-x { display: none; } }
+@media (max-width: 420px) { .nav a.nav-home { padding: 6px 7px; } }
+@media (max-width: 400px) { .nav a { padding: 6px 6px; } }
