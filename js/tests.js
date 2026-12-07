@@ -137,6 +137,20 @@ async function opsTests() {
       expect: (m, tr) => !tr.done && /터치하기 전에 C 입력/.test(tr.bad || '') },
     { name: '1: M04 로 실행', id: '1', run: async (d) => { await d.press('mode:MDI'); await d.press('key:PROG'); await d.type('S1000M04;'); await d.press('key:INPUT'); await d.press('cycle'); },
       expect: (m, tr) => !tr.done && /M03/.test(tr.bad || '') },
+    { name: '18: 공구를 빼지 않고 T0505 → 거부', id: '18', run: async (d) => { await d.press('mode:MDI'); await d.press('key:PROG'); await d.type('T0505;'); await d.press('key:INPUT'); await d.press('cycle'); d.ws = d.m.msgs.map((x) => x.text).join(' '); },
+      expect: (m, tr, d) => m.tool !== 5 && /부딪힐 수/.test(d.ws) },
+    { name: '18: T05 (보정 번호 없이) 실행', id: '18', run: async (d) => { await d.jog('X', 100, 60); await d.press('mode:MDI'); await d.press('key:PROG'); await d.type('T05;'); await d.press('key:INPUT'); await d.type('G97S600M03;'); await d.press('key:INPUT'); await d.press('cycle'); },
+      expect: (m, tr) => !tr.done && m.tool === 5 && /T0505/.test(tr.bad || '') },
+    { name: '19: G00 으로 바닥까지 → 충돌', id: '19', run: async (d) => { await d.type('G00X52.Z-15.;'); await d.press('key:INPUT'); await d.type('G00X46.;'); await d.press('key:INPUT'); await d.press('cycle'); },
+      expect: (m) => !!m.alarm && /G00/.test(m.alarm.text) },
+    { name: '19: X46 소수점 빠짐 → 안내', id: '19', run: async (d) => { await d.type('G00X52.Z-15.;'); await d.press('key:INPUT'); await d.type('G01X46F0.07;'); await d.press('key:INPUT'); },
+      expect: (m, tr) => !tr.done && /소수점/.test(tr.bad || '') },
+    { name: '19: G04 없이 실행 → 미완료', id: '19', run: async (d) => { for (const l of ['G00X52.Z-15.;', 'G01X46.F0.07;', 'G00X52.;']) { await d.type(l); await d.press('key:INPUT'); } await d.press('cycle'); },
+      expect: (m, tr) => !tr.done && /G04/.test(tr.bad || '') },
+    { name: '19: G04 P1. (소수점) → 알람', id: '19', run: async (d) => { for (const l of ['G00X52.Z-15.;', 'G01X46.F0.07;', 'G04P1.;', 'G00X52.;']) { await d.type(l); await d.press('key:INPUT'); } await d.press('cycle'); },
+      expect: (m, tr) => !tr.done && !!m.alarm && /소수점/.test(m.alarm.text) },
+    { name: '20: 두 번째를 Z-10. 에서 → 폭 틀림', id: '20', run: async (d) => { for (const l of ['Z-10.;', 'G01X46.F0.07;', 'G04P1000;', 'G00X52.;']) { await d.type(l); await d.press('key:INPUT'); } await d.press('cycle'); },
+      expect: (m, tr) => !tr.done && /Z-15 ~ Z-10/.test(tr.bad || '') },
   ];
   for (const c of cases) {
     let ok = false, info = '';

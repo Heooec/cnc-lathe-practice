@@ -27,7 +27,7 @@ export function instantDriver(m, after) {
   const d = {
     m,
     async say() { /* */ },
-    async press(id) { m.act(id); if (after) after(id); },
+    async press(id) { m.act(id); if (m.run) m.tick(1e6); if (after) after(id); },   // 사이클 스타트로 시작한 프로그램은 끝까지
     async type(s) { for (const ch of s) await d.press(keyId(ch)); },
     async jog(axis, mult, clicks) {
       if (m.mode !== 'HND') await d.press('mode:HND');

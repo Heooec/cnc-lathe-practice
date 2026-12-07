@@ -1,4 +1,4 @@
-// CNC 선반 기계 조작 연습 — 단계 정의 (매뉴얼 1~17번)
+// CNC 선반 기계 조작 연습 — 단계 정의 (매뉴얼 1~17번 + 18~20 홈 시험 가공 G01·G04)
 //   goals: 순서대로 보여 주는 할 일. ok(m, E, S) 가 참이 되면 체크 (m 지금 기계, E 이 단계 사건, S 단계 시작 때 기계)
 //   hint(m): 힌트로 반짝일 조작 id 목록, bad(m, E, S): 잘못한 것이 보이면 안내 문장
 //   demo(d): 모션 보기 대본 (같은 대본으로 '단계 시작 상태'도 만든다)
@@ -272,7 +272,136 @@ function cinBad(m, E, T, ax, isTouch) {
   return null;
 }
 
-export const GROUPS = { 1: 'STEP 1 주축 회전', 2: 'STEP 2 공구 세팅·원점', 3: 'STEP 3 워크좌표계', 4: 'STEP 4 형상 옵셋' };
+// ---------- STEP 5 홈 시험 가공: MDI 로 G01 찔러 넣기 → G04 P1000 (1초) → G00 빠져나오기
+//   홈 Z-15 ~ Z-10 (폭 5), 바닥 φ46. 폭 3 바이트라 척 쪽 벽(Z-15.)부터, 그다음 끝면 쪽 벽 − 3 (Z-13.)
+// MDI 줄 비교: 단어 순서·G0/G00·공백은 상관없이, 소수점 규칙은 FANUC 그대로 (X46 = 0.046 mm)
+function normLine(t) {
+  return t.replace(/;/g, ' ').trim().split(/\s+/).filter(Boolean).map((w) => {
+    const L = w[0], raw = w.slice(1), v = parseFloat(raw);
+    if ('XZUW'.includes(L)) return L + (raw.includes('.') ? v : v / 1000).toFixed(3);
+    if (L === 'F') return L + v.toFixed(4);
+    if (L === 'P') return L + raw;
+    return L + Math.round(v);
+  }).sort().join(' ');
+}
+const lineIs = (t, want) => [].concat(want).some((w) => normLine(t) === normLine(w));
+const typed = (E, want) => E.some((e) => e.type === 'mdiInput' && lineIs(e.text, want));
+const lineHint = (target) => (m) => {
+  if (m.mode !== 'MDI') return ['mode:MDI'];
+  if (m.screen !== 'PROG') return ['key:PROG'];
+  if (m.buf.replace(/;$/, '') === target.replace(/;$/, '')) return ['key:INPUT'];
+  return typeHint(target)(m);
+};
+const mdiHint = (m) => (m.mode !== 'MDI' ? ['mode:MDI'] : ['key:PROG']);
+// MDI 에 들어간 줄 중 이 단계에 없는 줄·순서가 틀린 줄
+function wrongLine(m, LINES) {
+  let last = -1;
+  for (const t of m.mdi) {
+    const i = LINES.findIndex((w) => lineIs(t, w));
+    if (i < 0) {
+      if (/[XZUW]-?\d+(?![.\d])/.test(t)) return `"${t}" 에 소수점이 빠졌어요 — FANUC 에서 X46 은 0.046 mm 입니다! RESET 으로 MDI 를 지우고 "X46." 처럼 점을 찍어 다시 쓰세요.`;
+      if (/P\d*\.\d*/.test(t) && /G0?4\b/.test(t)) return `"${t}" — G04 의 P 는 소수점 없이 1/1000초 단위입니다 (P1000 = 1초). RESET 후 다시 쓰세요.`;
+      return `"${t}" 은(는) 이 단계에서 쓸 줄이 아니에요. RESET 으로 MDI 를 지우고 목표의 줄을 차례로 다시 쓰세요.`;
+    }
+    if (i <= last) return '줄 순서가 달라요 (G00 접근 → G01 찔러 넣기 → G04 멈춤 → G00 빠져나오기). RESET 으로 지우고 다시 쓰세요.';
+    last = i;
+  }
+  return null;
+}
+const ran = (E) => E.some((e) => e.type === 'runEnd' && e.moved);
+const dwellAt = (E, X, Z) => E.some((e) => e.type === 'dwell' && e.tool === 5 && Math.abs(e.X - X) < 0.02 && Math.abs(e.Z - Z) < 0.02);
+const grooveIs = (m, Z0, Z1, d) => m.grooveList().some((g) => Math.abs(g.Z0 - Z0) < 0.05 && Math.abs(g.Z1 - Z1) < 0.05 && Math.abs(g.d - d) < 0.05);
+const gtxt = (m) => m.grooveList().map((g) => `Z${g.Z0.toFixed(2)} ~ Z${g.Z1.toFixed(2)}, φ${g.d.toFixed(2)}`).join(' / ') || '없음';
+function runBad(m, E, Z0, Z1) {
+  if (!ran(E)) return null;
+  if (!E.some((e) => e.type === 'dwell' && e.tool === 5 && Math.abs(e.X - 46) < 0.02)) return 'G04 P1000; 로 홈 바닥(X46.)에서 1초 멈추지 않았어요. [↺ 처음부터] 를 누르고 G01 다음 줄에 G04 P1000; 을 넣어 다시 하세요.';
+  if (!grooveIs(m, Z0, Z1, 46)) return `홈이 Z${Z0} ~ Z${Z1}, φ46 이 아니에요 (지금: ${gtxt(m)}). [↺ 처음부터] 로 되돌려 다시 하세요.`;
+  if (m.absX() < 51900) return '홈 바닥에서 빠져나오지 않았어요. 마지막 줄 G00 X52.; 로 홈 위까지 빠져나와야 합니다.';
+  return null;
+}
+async function typeLines(d, LINES, says) {
+  if (d.m.mode !== 'MDI') { await d.say('[MDI] 모드'); await d.press('mode:MDI'); }
+  if (d.m.screen !== 'PROG') { await d.say('PROG 키 → MDI 프로그램 화면'); await d.press('key:PROG'); }
+  for (let i = 0; i < LINES.length; i++) {
+    const L = [].concat(LINES[i])[0];
+    await d.say(says[i]);
+    await d.type(L.replace(/\s/g, '') + ';');
+    await d.press('key:INPUT');
+  }
+}
+const L19 = ['G00 X52. Z-15.', 'G01 X46. F0.07', 'G04 P1000', 'G00 X52.'];
+const L20 = [['Z-13.', 'G00 Z-13.'], 'G01 X46. F0.07', 'G04 P1000', 'G00 X52.'];
+const lineGoals = (LINES, notes) => LINES.map((w, i) => {
+  const s = [].concat(w)[0];
+  return { t: `"${s};" → INPUT ${notes[i]}`, hint: lineHint(s.replace(/\s/g, '') + ';'), ok: (m, E) => typed(E, w) };
+});
+const GROOVE_STEPS = [
+  {
+    id: '18', label: '18', grp: 5, title: '홈 바이트 불러오기 — T0505 · G97 S600 M03',
+    manual: '핸들로 공구 빼기 → MDI → "T0505;" "G97 S600 M03;" → INPUT → 사이클 스타트',
+    text: '옵셋을 다 넣었으면 홈 바이트로 시험 홈을 파서 옵셋이 맞는지 확인합니다. 먼저 공구를 외경보다 충분히 위로 빼고, MDI 에서 5번 공구를 5번 옵셋으로 불러(T0505) 회전수 일정 600 rpm 으로 정회전(G97 S600 M03)합니다. T 뒤 두 자리가 보정 번호라, T05 처럼 쓰면 옵셋이 적용되지 않아요.',
+    goals: [
+      { t: '핸들 X(+) 로 공구를 외경보다 충분히 위로 빼기', hint: (m) => hndHint(m, 'X'), ok: (m) => m.aboveAll(2) || m.tool === 5 },
+      { t: '[MDI] 모드 → PROG 화면', hint: mdiHint, ok: (m) => m.mode === 'MDI' && m.screen === 'PROG' },
+      { t: '"T0505;" → INPUT (공구 05 · 보정 05)', hint: lineHint('T0505;'), ok: (m, E) => typed(E, 'T0505') },
+      { t: '"G97 S600 M03;" → INPUT (600 rpm 일정 · 정회전)', hint: lineHint('G97S600M03;'), ok: (m, E) => typed(E, 'G97 S600 M03') },
+      { t: '[사이클 스타트] → T05 홈 바이트 · 보정 05 · 600 rpm', hint: () => ['cycle'], ok: (m) => m.tool === 5 && m.ofsNo === 5 && m.sp.dir === 1 && m.sp.s === 600,
+        bad: (m, E) => {
+          const w = wrongLine(m, ['T0505', 'G97 S600 M03']);
+          if (w) return w;
+          if (!E.some((e) => e.type === 'runEnd')) return null;
+          if (m.tool === 5 && m.ofsNo !== 5) return 'T05 로 부르면 보정(옵셋)이 적용되지 않아요. "T0505;" (공구 05 · 보정 05)로 다시 실행하세요.';
+          if (m.tool !== 5) return '홈 바이트(5번)가 오지 않았어요. 공구를 외경보다 위로 뺀 뒤 "T0505;" 를 다시 실행하세요.';
+          if (m.sp.s !== 600 || m.sp.dir !== 1) return '"G97 S600 M03;" — 600 rpm 정회전으로 다시 실행하세요.';
+          return null;
+        } },
+    ],
+    async demo(d) {
+      await d.say('공구대가 돌 때 공작물에 닿지 않게 — 핸들 X(+) 로 공구를 외경보다 위로');
+      const need = Math.max(...[1, 3, 5, 7].map((t) => d.m.maxR() + 3 - d.m.tipOf(t).r));
+      if (need > 0) await d.jog('X', 100, Math.ceil(need * 2000 / 100));
+      await typeLines(d, ['T0505', 'G97 S600 M03'], ['"T0505;" — 5번 공구를 5번 보정으로 (INPUT)', '"G97 S600 M03;" — 회전수 일정 600 rpm, 정회전 (INPUT)']);
+      await d.say('[사이클 스타트] — 공구대가 돌아 T05 홈 바이트가 옵니다');
+      await d.press('cycle');
+    },
+  },
+  {
+    id: '19', label: '19', grp: 5, title: '첫 번째 찔러 넣기 — 척 쪽 벽 (G01 → G04 → G00)',
+    manual: 'MDI → "G00 X52. Z-15.;" "G01 X46. F0.07;" "G04 P1000;" "G00 X52.;" → 사이클 스타트',
+    text: '끝면에서 10~15 mm 자리(Z-15 ~ Z-10)에 폭 5, 바닥 φ46 홈을 팝니다. 폭 3 바이트라 두 번 찔러 넣어야 하고, 먼저 척 쪽 벽(Z-15.)에서 찌릅니다. 홈 바이트 기준은 척 쪽(왼쪽) 날이라 Z-15. 에 두면 Z-15 ~ Z-12 를 깎습니다. G00 으로 홈 위(X52.)에 가서, G01 로 바닥(X46.)까지 천천히 파고, G04 P1000 으로 바닥에서 1초 멈춘 뒤, G00 으로 빠져나옵니다.',
+    goals: [
+      { t: '[MDI] 모드 · PROG 화면', hint: mdiHint, ok: (m) => m.mode === 'MDI' && m.screen === 'PROG' },
+      ...lineGoals(L19, ['(홈 위로 급속 이동)', '(바닥까지 절삭)', '(바닥에서 1초 멈춤)', '(빠져나오기)']),
+      { t: '[사이클 스타트] → 찔러 넣기 · 1초 멈춤 · 빠져나오기', hint: () => ['cycle'],
+        ok: (m, E) => ran(E) && dwellAt(E, 46, -15) && grooveIs(m, -15, -12, 46) && m.absX() >= 51900,
+        bad: (m, E) => wrongLine(m, L19) || runBad(m, E, -15, -12) },
+    ],
+    async demo(d) {
+      await typeLines(d, L19, ['"G00 X52. Z-15.;" — 홈 위, 척 쪽 벽 자리로 급속 (INPUT)', '"G01 X46. F0.07;" — 바닥 φ46 까지 천천히 절삭 (INPUT)', '"G04 P1000;" — 바닥에서 1초 멈춤 (INPUT)', '"G00 X52.;" — 홈 위로 빠져나오기 (INPUT)']);
+      await d.say('[사이클 스타트] — 찔러 넣고 1초 멈춘 뒤 빠져나옵니다');
+      await d.press('cycle');
+    },
+  },
+  {
+    id: '20', label: '20', grp: 5, title: '두 번째 찔러 넣기 — 끝면 쪽 벽 (Z-13.)',
+    manual: 'MDI → "Z-13.;" "G01 X46. F0.07;" "G04 P1000;" "G00 X52.;" → 사이클 스타트',
+    text: '이번에는 끝면 쪽 벽 Z-10 에서 바이트 폭 3 만큼 척 쪽인 Z-13. 으로 옮겨 한 번 더 찌릅니다. 앞 프로그램의 마지막 줄이 G00 이라(모달) "Z-13.;" 만 써도 급속으로 옮겨 갑니다. 두 번 찌르면 폭 5 (Z-15 ~ Z-10), 바닥 φ46 홈이 완성됩니다. 홈이 도면대로 파였으면 옵셋이 맞게 들어간 것입니다.',
+    goals: [
+      { t: '[MDI] 모드 · PROG 화면', hint: mdiHint, ok: (m) => m.mode === 'MDI' && m.screen === 'PROG' },
+      ...lineGoals(L20, ['(끝면 쪽 벽 − 3 으로 급속)', '(바닥까지 절삭)', '(바닥에서 1초 멈춤)', '(빠져나오기)']),
+      { t: '[사이클 스타트] → 폭 5 · φ46 홈 완성', hint: () => ['cycle'],
+        ok: (m, E) => ran(E) && dwellAt(E, 46, -13) && grooveIs(m, -15, -10, 46) && m.absX() >= 51900,
+        bad: (m, E) => wrongLine(m, L20) || runBad(m, E, -15, -10) },
+    ],
+    async demo(d) {
+      await typeLines(d, L20, ['"Z-13.;" — 끝면 쪽 벽 Z-10 에서 3 만큼 척 쪽으로 (G00 모달, INPUT)', '"G01 X46. F0.07;" — 바닥까지 절삭 (INPUT)', '"G04 P1000;" — 바닥에서 1초 멈춤 (INPUT)', '"G00 X52.;" — 빠져나오기 (INPUT)']);
+      await d.say('[사이클 스타트] — 두 번째로 찔러 넣으면 폭 5 홈 완성!');
+      await d.press('cycle');
+    },
+  },
+];
+
+export const GROUPS = { 1: 'STEP 1 주축 회전', 2: 'STEP 2 공구 세팅·원점', 3: 'STEP 3 워크좌표계', 4: 'STEP 4 형상 옵셋', 5: 'STEP 5 홈 시험 가공 (G01·G04)' };
 
 export const STEPS = [
   {
@@ -376,6 +505,7 @@ export const STEPS = [
   stepIndex('9', 5), stepZOffset('10', 5), stepXOffset('11', 5),
   stepIndex('12', 7), stepZOffset('13', 7), stepXOffset('14', 7),
   stepIndex('15', 1), stepZOffset('16', 1), stepXOffset('17', 1),
+  ...GROOVE_STEPS,
 ];
 function wkBad(m, E, ax) {
   const w = lastEv(E, (e) => e.type === 'work' && e.axis === ax);

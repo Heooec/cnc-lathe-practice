@@ -28,8 +28,8 @@ export function opsCard(store) {
   const P = loadProg(store);
   return `<a class="basic-card op-hcard" href="#/op">
     <span class="basic-tag">시험 전 기계 익히기</span>
-    <span class="basic-main"><b>CNC 선반 기계 조작</b><small>공구 터치 · 워크좌표계 · 공구 옵셋을 모션으로 보고 직접 따라 하기 (${STEPS.length}단계, 두 과정 공통)</small></span>
-    <span class="basic-codes"><i>MDI</i><i>핸들</i><i>C 입력</i></span>
+    <span class="basic-main"><b>CNC 선반 기계 조작</b><small>공구 터치 · 워크좌표계 · 공구 옵셋 · 홈 시험 가공(G01·G04)을 모션으로 보고 직접 따라 하기 (${STEPS.length}단계, 두 과정 공통)</small></span>
+    <span class="basic-codes"><i>MDI</i><i>핸들</i><i>C 입력</i><i>G01·G04</i></span>
     <span class="basic-foot"><span class="basic-prog">완료 <b>${P[P.stock].length}</b> / ${STEPS.length}</span><span class="btn primary">조작 연습 →</span></span>
   </a>`;
 }
@@ -58,7 +58,7 @@ function pageIntro(app, store, deco) {
           <a class="hx-back" href="#/">← 과정 선택</a>
           <span class="rule"></span>
           <h1>CNC 선반<br>기계 조작</h1>
-          <p class="hx-lead">시험장 기계 앞에서 당황하지 않도록 — <b>주축 회전 → 공구 터치 → 워크좌표계 → 공구 옵셋(형상)</b>을 매뉴얼 순서대로 <b>모션으로 먼저 보고</b>, 조작반·MDI 키·핸들로 <b>직접 따라 해</b> 봅니다.</p>
+          <p class="hx-lead">시험장 기계 앞에서 당황하지 않도록 — <b>주축 회전 → 공구 터치 → 워크좌표계 → 공구 옵셋(형상)</b>을 매뉴얼 순서대로, 이어서 <b>홈 시험 가공(G01·G04)</b>까지 <b>모션으로 먼저 보고</b>, 조작반·MDI 키·핸들로 <b>직접 따라 해</b> 봅니다.</p>
           <div class="hx-cta"><a class="btn primary lg" href="#/op/${nx.id}">${done.length ? `${nx.label}단계 이어서 하기 →` : '1단계부터 시작 →'}</a></div>
           <div class="op-stockpick"><span>소재</span>${stockBtns(P.stock)}</div>
           <p class="hx-prog">진행: 완료 <b>${done.length}</b> / ${STEPS.length} 단계 (${STOCKS[P.stock].name} 소재)</p>
@@ -67,7 +67,7 @@ function pageIntro(app, store, deco) {
           <li><b>▶ 모션 보기</b><span>손가락이 누르는 버튼, 돌리는 핸들, 움직이는 공구를 차례로 봅니다.</span></li>
           <li><b>✋ 따라 하기</b><span>조작반·MDI 키·핸들을 직접 눌러 목표를 하나씩 채웁니다.</span></li>
           <li><b>💡 힌트</b><span>틀리거나 막히면 눌러야 할 곳이 반짝입니다.</span></li>
-          <li><b>✔ 완료</b><span>17번까지 마치면 공구 옵셋(형상) 표가 완성됩니다.</span></li>
+          <li><b>✔ 완료</b><span>17번까지 공구 옵셋(형상) 표를 완성하고, 18~20번에서 G01·G04 로 홈을 시험 가공해 옵셋을 확인합니다.</span></li>
         </ol>
       </div>
       ${deco.leaves || ''}
@@ -85,7 +85,7 @@ function pageIntro(app, store, deco) {
           <li>터치는 <b>×100 → ×10 → ×1</b> 로 배율을 줄이며 천천히. 칩이 살짝 나면 멈춥니다.</li>
         </ul>
       </section>
-      ${[1, 2, 3, 4].map((g) => `<section class="sec">
+      ${Object.keys(GROUPS).map(Number).map((g) => `<section class="sec">
         <div class="sec-h"><span class="rule"></span><h2>${GROUPS[g]}</h2></div>
         <div class="op-sgrid">${STEPS.filter((s) => s.grp === g).map(card).join('')}</div>
       </section>`).join('')}
@@ -346,7 +346,11 @@ function lcdHtml(m, u) {
     }
   } else if (m.screen === 'PROG') {
     scr = 'PROG';
-    if (m.mode === 'MDI') { title = 'MDI 프로그램'; sub = 'O0000'; b = `<pre class="op-lp">O0000;\n${m.mdi.map(esc).join('\n')}${m.mdi.length ? '\n' : ''}%</pre>`; }
+    if (m.mode === 'MDI') {
+      const L = m.run ? m.run.lines : m.mdi, cur = m.run ? m.run.bi : -1;
+      title = m.run ? 'MDI 프로그램 (실행 중)' : 'MDI 프로그램'; sub = 'O0000';
+      b = `<pre class="op-lp">O0000;\n${L.map((l, i) => (i === cur ? `<mark>${esc(l)}</mark>` : esc(l))).join('\n')}${L.length ? '\n' : ''}%</pre>`;
+    }
     else { title = '프로그램'; sub = 'O0001'; b = '<p class="op-lnote">MDI 모드에서 이 화면에 지령을 쓰고 INPUT 합니다.</p>'; }
   } else if (m.ofsTab === 'WORK') {
     scr = 'OFS/SET'; title = '워크 좌표계 시프트'; sub = 'WORK SHIFT';
@@ -372,10 +376,18 @@ function lcdHtml(m, u) {
     <div class="op-lt2"><span>${scr}</span><b>${title}</b><span>${sub}</span></div>
     <div class="op-lbody">${b}</div>
     <div class="op-lbuf"><i>A&gt;</i>${esc(m.buf)}<i class="op-caret"></i>${u.shift ? '<em>SHIFT</em>' : ''}</div>
-    <div class="op-lst"><span>${m.mode}</span><span>${m.alarm ? '<em>ALM</em>' : '****'}</span><span>***</span><span>${sp}</span><span>T${p2(m.tool)}${p2(m.tool)}</span><span class="op-clock">${clock()}</span></div>
+    <div class="op-lst"><span>${m.mode}</span><span>${m.alarm ? '<em>ALM</em>' : '****'}</span><span>***</span><span>${sp}</span><span>T${p2(m.tool)}${p2(m.ofsNo || m.tool)}</span><span class="op-clock">${clock()}</span></div>
     <div class="op-lsk"><span></span>${cell.slice(0, 5).join('')}<span></span>${cell.slice(5).join('')}<span>+</span></div>`;
 }
 const clock = () => new Date().toTimeString().slice(0, 8);
+// 프로그램 운전 중 표시: 지금 줄 · G04 남은 시간 · FEED HOLD
+function runHud(m) {
+  const R = m.run;
+  if (!R) return '';
+  const op = R.ops && R.ops[R.oi];
+  const st = R.hold ? ' · <b>FEED HOLD</b>' : op && op.k === 'dwell' ? ` · <b>G04 멈춤 ${Math.max(0, op.left).toFixed(1)}초</b>` : op && op.k === 'move' ? (op.g === 1 ? ' · 절삭 중' : ' · 급속 이동') : '';
+  return `<span class="op-runhud">▶ ${esc(R.lines[R.bi] || '')}${st}</span>`;
+}
 
 // ======================================================================
 // 단계 화면
@@ -504,7 +516,7 @@ function pageStep(app, store, st, autoplay) {
     } else lp.hidden = true;
     const T = TOOL_INFO[m.tool];
     const sp = m.sp.dir ? `<b class="spin">${m.sp.dir > 0 ? '↻' : '↺'}</b> ${m.sp.s} rpm ${m.sp.dir > 0 ? '정회전' : '역회전'}` : '주축 정지';
-    $('.op-hud', root).innerHTML = `<span><b>T${p2(m.tool)}</b> ${T ? T.name : '빈 자리'}</span><span>${sp}</span><span>${MODES.find(([k]) => k === m.mode)[1]} 모드${m.mode === 'HND' ? ` · ${m.hnd.axis} ×${m.hnd.mult} (1칸 ${f3(m.hnd.mult)} mm${m.hnd.axis === 'X' ? ', 지름' : ''})` : ''}</span>${cool === 'ON' ? '<span>💧 절삭유</span>' : ''}`;
+    $('.op-hud', root).innerHTML = `<span><b>T${p2(m.tool)}</b> ${T ? T.name : '빈 자리'}</span><span>${sp}</span><span>${MODES.find(([k]) => k === m.mode)[1]} 모드${m.mode === 'HND' ? ` · ${m.hnd.axis} ×${m.hnd.mult} (1칸 ${f3(m.hnd.mult)} mm${m.hnd.axis === 'X' ? ', 지름' : ''})` : ''}</span>${cool === 'ON' ? '<span>💧 절삭유</span>' : ''}${runHud(m)}`;
     const al = $('.op-alarm', root);
     al.hidden = !m.alarm;
     if (m.alarm) al.textContent = `⚠ 알람: ${m.alarm.text} → RESET`;
@@ -521,10 +533,10 @@ function pageStep(app, store, st, autoplay) {
       if (k === 'sp') return (a === 'CW' && m.sp.dir > 0) || (a === 'CCW' && m.sp.dir < 0) || (a === 'STOP' && !m.sp.dir);
       if (k === 'hnd') return a === 'axis' ? m.hnd.axis === b : a === 'mult' ? m.hnd.mult === +b : false;
       if (k === 'estop') return m.estop;
-      if (k === 'cycle') return !!m.mdi.length && m.mode === 'MDI';
+      if (k === 'cycle') return (!!m.mdi.length && m.mode === 'MDI') || !!(m.run && !m.run.hold);
       if (k === 'soft') return id === act;
       if (k === 'key') return a === 'SHIFT' && shift;
-      if (k === 'ui') return a === 'cool' ? cool === b : a === 'rapid' ? rapid === +b : a === 'hold' ? performance.now() - holdT < 1200 : false;
+      if (k === 'ui') return a === 'cool' ? cool === b : a === 'rapid' ? rapid === +b : a === 'hold' ? !!(m.run && m.run.hold) || performance.now() - holdT < 1200 : false;
       return false;
     };
     $$('.op-cnc [data-op]', root).forEach((el) => el.classList.toggle('on', on(el.dataset.op)));
@@ -578,9 +590,12 @@ function pageStep(app, store, st, autoplay) {
   function doAct(id, arg) {
     const n0 = m.ev.length, t0 = m.tool;
     m.act(id, arg);
+    return post(n0, t0, id);
+  }
+  function post(n0, t0, id) {   // 조작·프로그램 진행 뒤: 목표 확인, 메시지, 효과
     const ne = m.ev.slice(n0);
     const adv = tr.update();
-    if (m.msgs.length) msgs = m.msgs.slice(); else if (id !== 'hnd:turn') msgs = [];
+    if (m.msgs.length) msgs = m.msgs.slice(); else if (id && id !== 'hnd:turn') msgs = [];
     if (m.chips) spawnChips(Math.min(5, 1 + (m.chips >> 2)));
     if (ne.some((e) => e.type === 'touch')) spark();
     if (ne.some((e) => e.type === 'crash' || e.type === 'estop')) pulse('op-shake', 500);
@@ -596,7 +611,31 @@ function pageStep(app, store, st, autoplay) {
     if (adv) { noProg = 0; hintOn = false; } else if (id !== 'hnd:turn') noProg++;
     if (m.msgs.some((x) => x.kind !== 'info') || tr.bad || noProg >= 4) hintOn = true;
     if (tr.done && !celebrated) celebrate();
+    if (m.run && !runOn) playRun(null);
     schedule();
+  }
+  // ---------- 프로그램 운전 (사이클 스타트 → 매 프레임 조금씩 진행)
+  let runTok = 0, runOn = false;
+  function playRun(k) {
+    const my = ++runTok;
+    runOn = true;
+    return new Promise((res) => {
+      let last = performance.now();
+      const end = () => { if (my === runTok) runOn = false; res(); };
+      const frame = (now) => {
+        if (my !== runTok || leaving || (k && k.stop) || !m.run) return end();
+        const dt = Math.min(0.1, Math.max(0, now - last) / 1000) * speed; last = now;
+        const n0 = m.ev.length, t0 = m.tool;
+        m.msgs = []; m.chips = 0;
+        m.tick(dt, rapid);
+        post(n0, t0, null);
+        if (mode === 'practice') { if (m.msgs.some((x) => x.kind !== 'info') || tr.bad) hintOn = true; if (tr.done && !celebrated) celebrate(); }
+        render();
+        if (!m.run) return end();
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    });
   }
   function speedCheck(clicks) {
     const now = performance.now();
@@ -618,7 +657,9 @@ function pageStep(app, store, st, autoplay) {
         const g = m.geom[t], e = m.expectGeom(t), ok = t === 3 || (Math.abs(g.x - e.x) <= 20 && Math.abs(g.z - e.z) <= 20);
         return `<tr><th>${p2(t)} ${TOOL_INFO[t].name}</th><td>${f3(g.x)}</td><td>${f3(g.z)}</td><td class="${ok ? 'ok' : 'ng'}">${t === 3 ? '기준 공구' : ok ? '맞음' : '다시 확인'}</td></tr>`;
       };
-      extra = `<table class="kv op-sum"><thead><tr><th>형상 옵셋</th><th>X</th><th>Z</th><th></th></tr></thead><tbody>${[1, 3, 5, 7].map(row).join('')}</tbody></table>
+      const g = m.grooveList().find((x) => Math.abs(x.Z0 + 15) < 1);
+      const gok = g && Math.abs(g.Z0 + 15) < 0.05 && Math.abs(g.Z1 + 10) < 0.05 && Math.abs(g.d - 46) < 0.05;
+      extra = (g ? `<p class="op-gres">시험 홈: <b>φ${g.d.toFixed(2)} × 폭 ${g.w.toFixed(2)}</b> (Z${g.Z0.toFixed(2)} ~ Z${g.Z1.toFixed(2)}) — ${gok ? '그림대로(φ46 × 폭 5, Z-15 ~ Z-10) 파였습니다. 5번 공구 옵셋이 맞아요!' : '생각한 홈과 달라요. 5번 공구 옵셋을 다시 확인하세요.'}</p>` : '') + `<table class="kv op-sum"><thead><tr><th>형상 옵셋</th><th>X</th><th>Z</th><th></th></tr></thead><tbody>${[1, 3, 5, 7].map(row).join('')}</tbody></table>
         <p class="muted">워크 시프트 X ${f3(m.shift.x)} · Z ${f3(m.shift.z)} — 이제 자동 운전(MEM)으로 프로그램을 돌릴 준비가 됐습니다.</p>`;
     }
     box.innerHTML = `<p>🎉 <b>${st.label}단계 완료!</b> ${next ? `다음: ${esc(next.title)}` : '모든 단계를 마쳤습니다!'}</p>${extra}
@@ -628,6 +669,7 @@ function pageStep(app, store, st, autoplay) {
 
   // ---------- 처음 상태
   function restore() {
+    runTok++; runOn = false;
     m = Machine.from(S0); tr = new Tracker(st, m);
     msgs = []; uiWarn = null; hintOn = false; noProg = 0; celebrated = false; rate.length = 0;
     shift = false; cool = 'AUTO'; hideTip();
@@ -689,6 +731,7 @@ function pageStep(app, store, st, autoplay) {
         await wait(fast ? 130 : 280);
         if (id.startsWith('key:')) shift = false;
         doAct(id); render();
+        if (m.run) { if (el) el.classList.remove('op-pressing'); finger.hidden = true; await playRun(k); chk(); }
         await wait(fast ? 70 : 140);
         if (el) el.classList.remove('op-pressing');
         await wait(fast ? 30 : 110);
@@ -797,7 +840,11 @@ function pageStep(app, store, st, autoplay) {
       const [, k, v] = op.split(':');
       if (k === 'cool') { cool = v; showTip(INFO['COOL_' + v], el); }
       else if (k === 'rapid') { rapid = +v; showTip(INFO.RAPID, el); }
-      else if (k === 'hold') { holdT = performance.now(); setTimeout(schedule, 1250); showTip(INFO.HOLD, el); }
+      else if (k === 'hold') {
+        if (m.run && mode !== 'demo') { m.msgs = []; m.feedHold(); msgs = m.msgs.slice(); }
+        else { holdT = performance.now(); setTimeout(schedule, 1250); }
+        showTip(INFO.HOLD, el);
+      }
       schedule(); return;
     }
     if (op.startsWith('key:')) {
@@ -840,7 +887,7 @@ function pageStep(app, store, st, autoplay) {
     b.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); turnBy(+b.dataset.jog); } });
   });
   // 키보드로 MDI 키
-  const KEYSET = new Set('ONGXZUWFSTMIKR0123456789.-'.split(''));
+  const KEYSET = new Set('ONGPXZUWFSTMIKR0123456789.-'.split(''));
   const onKey = (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey || mode === 'demo' || mode === 'load') return;
     const t = e.target;

@@ -18,6 +18,7 @@ export const MACH = { x: -246318, z: -312574 };   // 날끝 위치 → 기계 �
 const RAW_R = 25.04;                               // 소재 실제 반지름 (φ50.08)
 const CHUCK_R = 46;                                // 척 바깥 반지름(조 포함)
 const LIM = { x0: -2000, x1: 80000, z1: 40000 };   // 이동 한계 (µm, 3번 날끝 기준)
+const RAPID = 40;                                  // 급속 이송 (mm/s, 오버라이드 100%) — 화면에서 보기 좋게 실제보다 느리게
 const EPS = 1e-9, AREA_EPS = 1e-7;
 const T60 = Math.tan(Math.PI / 3), T5 = Math.tan(5 * Math.PI / 180);
 // 공구 날 아래 경계: [z 시작, z 끝, 그 점에서 날끝보다 높은 반지름(시작), (끝)]  (날끝 기준 mm)
@@ -108,6 +109,7 @@ export class Machine {
     this.hnd = { axis: 'X', mult: 10 };
     this.alarm = null; this.estop = false;
     this.measured = null; this.cutting = false; this.contact0 = null;
+    this.ofsNo = 0; this.gm = 0; this.feed = 0; this.run = null;   // MDI 프로그램 운전: 보정 번호, G00/G01 모달, F(mm/rev), 실행 상태
     this.ev = []; this.msgs = []; this.chips = 0;
   }
 
@@ -133,8 +135,23 @@ export class Machine {
   relW() { return this.mz - this.rel.z0; }
   machX() { return this.mx + MACH.x; }
   machZ() { return this.mz + MACH.z; }
-  absX() { return this.machX() - this.shift.x; }
-  absZ() { return this.machZ() - this.shift.z; }
+  // 지금 쓰는 공구 보정(형상 + 마모). MDI 의 T0505 처럼 보정 번호를 부른 뒤에만 적용 (µm)
+  ofsG() { const n = this.ofsNo; return n ? { x: this.geom[n].x + this.wear[n].x, z: this.geom[n].z + this.wear[n].z } : { x: 0, z: 0 }; }
+  absX() { return this.machX() - this.shift.x - this.ofsG().x; }
+  absZ() { return this.machZ() - this.shift.z - this.ofsG().z; }
+  // 모든 공구 날끝이 외경보다 margin(mm) 넘게 위에 있는지 (급속으로 홈 위에 가도 안전)
+  aboveAll(margin) { const R = this.maxR(); return [1, 3, 5, 7].every((t) => this.tipOf(t).r > R + margin); }
+  /** 깎아서 판 홈 목록 (프로그램 좌표: Z0 = 끝면). 외경보다 0.5 mm 넘게 낮은 깎인 곳 */
+  grooveList() {
+    const F = this.face(), R = this.maxR(), out = [];
+    for (const p of this.prof) {
+      const hi = Math.max(p.ra, p.rb), lo = Math.min(p.ra, p.rb);
+      if (!p.m || hi > R - 0.5 || p.b > F - 0.01) continue;
+      const g = out[out.length - 1];
+      if (g && Math.abs(g.z1 - p.a) < 1e-6) { g.z1 = p.b; g.lo = Math.min(g.lo, lo); g.hi = Math.max(g.hi, hi); } else out.push({ z0: p.a, z1: p.b, lo, hi });
+    }
+    return out.map((g) => ({ Z0: g.z0 - F, Z1: g.z1 - F, d: g.lo * 2, w: g.z1 - g.z0, flat: g.hi - g.lo < 0.01 }));
+  }
   // 끝면 쪽에 깎은 외경 (반지름, 길이). 없으면 null
   //   공구가 끌려 생긴 아주 얕은 긁힘(0.003 mm 안)은 같은 면으로 보고, 반지름은 가장 큰 값(캘리퍼스가 재는 값)
   cutOD() {
@@ -180,7 +197,7 @@ export class Machine {
   // ---------- 메시지·사건
   say(kind, text) { this.msgs.push({ kind, text }); }
   crash(text) {
-    this.alarm = { text }; this.sp = { dir: 0, s: 0 }; this.cutting = false;
+    this.alarm = { text }; this.sp = { dir: 0, s: 0 }; this.cutting = false; this.run = null;
     this.ev.push({ type: 'crash', text });
     this.say('alarm', text + ' — RESET 을 누르고, 필요하면 [이 단계 처음부터]로 되돌리세요.');
   }
@@ -195,6 +212,10 @@ export class Machine {
     this.msgs = []; this.chips = 0;
     const [k, a, b] = id.split(':');
     if (k === 'estop') return this.toggleEstop();
+    // 프로그램 운전 중: RESET·비상 정지·사이클 스타트(이어서)·화면 바꾸기만
+    if (this.run && !(id === 'key:RESET' || k === 'cycle' || (k === 'key' && /^(POS|PROG|OFS|UP|DOWN)$/.test(a)) || (k === 'soft' && /^(ABS|REL|ALL|WEAR|GEOM|WORK)$/.test(a)) || (k === 'hnd' && a !== 'turn'))) {
+      return this.say('warn', '프로그램 실행 중입니다. 끝날 때까지 기다리세요 (멈추려면 RESET, 잠깐 멈춤은 FEED HOLD).');
+    }
     if (k === 'key') return this.key(a);
     if (k === 'soft') return this.soft(a);
     if (k === 'hnd') {
@@ -214,7 +235,7 @@ export class Machine {
   toggleEstop() {
     this.estop = !this.estop;
     if (this.estop) {
-      this.alarm = { text: '비상 정지' }; this.sp = { dir: 0, s: 0 }; this.cutting = false;
+      this.alarm = { text: '비상 정지' }; this.sp = { dir: 0, s: 0 }; this.cutting = false; this.run = null;
       this.ev.push({ type: 'estop' });
       this.say('alarm', '비상 정지! 모든 동작이 멈췄습니다. 다시 누르면 풀리고, RESET 으로 알람을 지웁니다.');
     } else this.say('info', '비상 정지를 풀었습니다. RESET 을 누르세요.');
@@ -224,10 +245,10 @@ export class Machine {
   key(a) {
     if (a === 'RESET') {
       if (this.estop) return this.say('warn', '비상 정지 버튼을 먼저 풀어 주세요.');
-      const had = !!this.alarm;
-      this.alarm = null; this.mdi = []; this.cutting = false;
+      const had = !!this.alarm, ran = !!this.run, hadMdi = this.mdi.length > 0;
+      this.alarm = null; this.mdi = []; this.cutting = false; this.run = null;
       this.ev.push({ type: 'reset' });
-      return this.say('info', had ? '알람을 지웠습니다.' : 'RESET');
+      return this.say('info', had ? '알람을 지웠습니다.' : ran ? 'RESET — 프로그램 실행을 멈췄습니다 (MDI 프로그램도 지워집니다).' : hadMdi ? 'RESET — MDI 프로그램을 지웠습니다.' : 'RESET');
     }
     if (a === 'POS' || a === 'PROG' || a === 'OFS') { this.screen = a; this.ev.push({ type: 'screen', screen: a }); return; }
     if (a === 'CAN') { this.buf = this.buf.slice(0, -1); return; }
@@ -326,33 +347,179 @@ export class Machine {
   }
   indexNext() {
     if (this.mode !== 'HND' && this.mode !== 'JOG') return this.say('warn', '공구 교환 버튼은 수동 모드(핸들·조그)에서 씁니다.');
-    this.indexTo(this.tool % 8 + 1);
+    if (this.indexTo(this.tool % 8 + 1)) this.ofsNo = 0;   // 버튼으로 바꾼 공구는 보정 없음
   }
+  // ---------- MDI 프로그램 운전
+  //   사이클 스타트 → this.run 을 만들고, tick(초) 를 부를 때마다 그만큼 진행한다 (화면은 매 프레임, 검증은 한 번에 끝까지).
+  //   지원: G00 · G01 · G04 · G97 · G99 · G21 · G40, X/Z(절대) U/W(증분), F(mm/rev), S, T(앞 2자리 공구, 뒤 2자리 보정), M03·M04·M05·M08·M09
   cycleStart() {
+    if (this.run) {
+      if (this.run.hold) { this.run.hold = false; this.ev.push({ type: 'resume' }); this.say('info', '이어서 실행합니다.'); }
+      return;
+    }
     if (this.mode === 'MEM') return this.say('warn', '자동 운전할 프로그램이 없습니다. 이 단계는 MDI 모드에서 합니다.');
     if (this.mode !== 'MDI') return this.say('warn', '사이클 스타트는 MDI(또는 자동) 모드에서 프로그램을 실행합니다.');
-    const txt = this.mdi.join('');
-    if (!txt) return this.say('warn', 'MDI 프로그램이 비어 있습니다. 쓰고 INPUT 으로 넣은 뒤 누르세요.');
-    const words = txt.replace(/[;\s]/g, '').match(/[A-Z][-+]?[\d.]*/g) || [];
-    const other = [];
-    let s = null, t = null; const ms = [];
-    for (const w of words) {
-      const L = w[0], v = parseFloat(w.slice(1));
-      if (L === 'S') s = v; else if (L === 'M') ms.push(v); else if (L === 'T') t = v; else if (L !== 'O' && L !== 'N') other.push(w);
-    }
-    if (s != null) this.sCmd = Math.round(s);
-    if (t != null && !this.indexTo(t >= 100 ? Math.floor(t / 100) : t)) { this.mdi = []; return; }
-    for (const v of ms) {
-      if (v === 3 || v === 4) {
-        if (!this.sCmd) { this.say('warn', '회전수 S 가 없습니다 (예: S1000 M03;).'); continue; }
-        this.sp = { dir: v === 3 ? 1 : -1, s: this.sCmd };
-        this.ev.push({ type: 'spindle', dir: this.sp.dir, s: this.sCmd });
-      } else if (v === 5) { this.sp = { dir: 0, s: 0 }; this.ev.push({ type: 'spindle', dir: 0 }); }
-    }
-    if (other.length) this.say('info', `${other.join(' ')} — 이 연습에서는 S·M·T 지령만 실행합니다.`);
+    if (!this.mdi.length) return this.say('warn', 'MDI 프로그램이 비어 있습니다. 쓰고 INPUT 으로 넣은 뒤 누르세요.');
+    const lines = this.mdi.slice();
     this.mdi = [];
-    this.ev.push({ type: 'cycle', text: txt });
-    this.say('info', this.sp.dir ? `실행 완료: 주축 ${this.sp.s} rpm ${this.sp.dir > 0 ? '정회전(CW)' : '역회전(CCW)'}` : '실행 완료');
+    this.run = { lines, bi: 0, ops: null, oi: 0, hold: false, moved: false };
+    this.ev.push({ type: 'cycle', text: lines.join('') });
+    // 움직임이 없는 프로그램(S1000 M03; 같은)은 바로 끝까지
+    if (!lines.some((l) => /(^|\s)(G0?[014]|[XZUWP][-+.\d])/.test(l))) this.tick(1e9);
+  }
+  feedHold() {
+    if (!this.run || this.run.hold) return false;
+    this.run.hold = true; this.cutting = false;
+    this.ev.push({ type: 'hold' });
+    this.say('info', 'FEED HOLD — 이송을 잠깐 멈췄습니다. CYCLE START 를 누르면 이어서 움직입니다.');
+    return true;
+  }
+  progAlarm(text) {
+    this.alarm = { text }; this.run = null; this.cutting = false;
+    this.ev.push({ type: 'palarm', text });
+    this.say('alarm', text + ' — RESET 을 누르세요.');
+  }
+  /** 한 블록 → 할 일 목록. 잘못된 블록이면 알람을 내고 null */
+  blockOps(text) {
+    const words = text.replace(/;/g, ' ').trim().split(/\s+/).filter(Boolean);
+    const W = {}, gs = [], ms = [];
+    for (const w of words) {
+      const L = w[0], raw = w.slice(1), v = parseFloat(raw);
+      if (!/^[-+]?(\d+\.?\d*|\.\d+)$/.test(raw)) return this.progAlarm(`"${w}" 숫자가 잘못되었습니다`), null;
+      const o = { v, dot: raw.includes('.'), raw };
+      if (L === 'G') gs.push(Math.round(v));
+      else if (L === 'M') ms.push(Math.round(v));
+      else if ('XZUWFSTP'.includes(L)) W[L] = o;
+      else if (L !== 'O' && L !== 'N') return this.progAlarm(`${L} 주소는 이 연습에서 쓰지 않습니다 (${w})`), null;
+    }
+    for (const g of gs) {
+      if (g === 75) return this.progAlarm('G75 는 쓰지 않습니다. 홈은 G01 로 찔러 넣고 G04 로 바닥에서 멈춘 뒤 G00 으로 빠져나옵니다'), null;
+      if (g === 96) return this.progAlarm('G96(절삭속도 일정)은 이 연습에서 쓰지 않습니다. 홈 가공은 G97 S600 처럼 회전수 일정으로'), null;
+      if (g === 28) return this.progAlarm('G28(원점 복귀)은 이 연습에서 실행하지 않습니다'), null;
+      if (![0, 1, 4, 21, 40, 97, 99].includes(g)) return this.progAlarm(`G${String(g).padStart(2, '0')} 는 이 연습에서 실행하지 않습니다 (G00·G01·G04·G97 사용)`), null;
+    }
+    const mm = (o) => (o.dot ? Math.round(o.v * 1000) : Math.round(o.v));   // 소수점 없으면 µm (FANUC: X52 = 0.052 mm)
+    const ops = [];
+    if (W.S) this.sCmd = Math.round(W.S.v);
+    if (W.F) this.feed = W.F.v;
+    if (W.T) {
+      const t = Math.round(W.T.v), tool = t >= 100 ? Math.floor(t / 100) : t, ofs = t >= 100 ? t % 100 : 0;
+      ops.push({ k: 'tool', tool, ofs, raw: W.T.raw });
+    }
+    for (const g of ms) if (g === 3 || g === 4) ops.push({ k: 'spin', dir: g === 3 ? 1 : -1 });
+    if (gs.includes(4)) {
+      const P = W.P, X = W.X || W.U;
+      if (P && P.dot) return this.progAlarm(`G04 P 에는 소수점을 쓰지 않습니다 (P 는 1/1000초: P1000 = 1초). P${P.raw} → P${Math.round(P.v * 1000)}`), null;
+      const sec = P ? P.v / 1000 : X ? (X.dot ? X.v : X.v / 1000) : 0;
+      if (!(sec > 0)) return this.progAlarm('G04 에 멈출 시간이 없습니다 (예: G04 P1000; = 1초)'), null;
+      ops.push({ k: 'dwell', sec, left: sec });
+    } else {
+      if (gs.includes(0)) this.gm = 0;
+      if (gs.includes(1)) this.gm = 1;
+      if (W.P) return this.progAlarm(`P 는 G04 와 함께 씁니다 (${'P' + W.P.raw})`), null;
+      if (W.X || W.U || W.Z || W.W) {
+        ops.push({ k: 'move', g: this.gm, x: W.X ? mm(W.X) : null, u: W.U ? mm(W.U) : null, z: W.Z ? mm(W.Z) : null, w: W.W ? mm(W.W) : null, tx: null, tz: null });
+      }
+    }
+    for (const g of ms) if (g === 5) ops.push({ k: 'spin', dir: 0 });
+    return ops;
+  }
+  /** 프로그램을 dt 초만큼 진행 (rapidPct: 급속 오버라이드 %). 반환: 아직 실행 중인지 */
+  tick(dt, rapidPct = 100) {
+    let left = dt;
+    while (this.run && !this.run.hold) {
+      const R = this.run;
+      if (this.alarm) { this.run = null; break; }
+      if (!R.ops) {
+        if (R.bi >= R.lines.length) { this.endRun(); break; }
+        R.ops = this.blockOps(R.lines[R.bi]); R.oi = 0;
+        if (!R.ops) break;
+      }
+      if (R.oi >= R.ops.length) { R.bi++; R.ops = null; continue; }
+      const op = R.ops[R.oi];
+      if (op.k === 'tool') {
+        if (!this.indexTo(op.tool)) { this.run = null; break; }
+        this.ofsNo = op.ofs;
+        if (!op.ofs) this.say('warn', `T${op.raw}: 공구 보정 번호가 없어 옵셋이 적용되지 않습니다. 뒤 두 자리에 보정 번호를 쓰세요 (예: T0505).`);
+        R.oi++; continue;
+      }
+      if (op.k === 'spin') {
+        if (op.dir && !this.sCmd) { this.say('warn', '회전수 S 가 없습니다 (예: S1000 M03;).'); R.oi++; continue; }
+        this.sp = op.dir ? { dir: op.dir, s: this.sCmd } : { dir: 0, s: 0 };
+        this.ev.push({ type: 'spindle', dir: this.sp.dir, s: this.sp.s });
+        R.oi++; continue;
+      }
+      if (left <= 1e-9) break;
+      if (op.k === 'dwell') {
+        const t = Math.min(left, op.left);
+        op.left -= t; left -= t;
+        if (op.left <= 1e-9) {
+          const p = this.tip();
+          this.ev.push({ type: 'dwell', sec: op.sec, tool: this.tool, X: this.absX() / 1000, Z: this.absZ() / 1000, d: p && p.d, z: p && p.z });
+          R.oi++;
+        }
+        continue;
+      }
+      if (op.k === 'move') {
+        const used = this.runMove(op, left, rapidPct);
+        if (used == null) break;
+        left -= used; R.moved = true;
+        if (op.done) R.oi++;
+      }
+    }
+    return !!this.run;
+  }
+  runMove(op, budget, rapidPct) {
+    if (op.tx == null) {   // 이 블록을 시작할 때 목표(기계 위치)를 정한다
+      const G = this.ofsG(), ax = this.absX(), az = this.absZ();
+      const X = op.x != null ? op.x : op.u != null ? ax + op.u : ax;
+      const Z = op.z != null ? op.z : op.w != null ? az + op.w : az;
+      op.tx = X - MACH.x + this.shift.x + G.x; op.tz = Z - MACH.z + this.shift.z + G.z;
+      op.sx = this.mx; op.sz = this.mz;
+      if (op.g === 1) {
+        if (!(this.feed > 0)) return this.progAlarm('G01 이송 속도(F)가 없습니다 (예: G01 X46. F0.07;)'), null;
+        if (!this.sp.dir) return this.progAlarm('주축이 멈춰 있어 G01(회전당 이송)이 움직이지 않습니다. 먼저 M03 으로 주축을 돌리세요'), null;
+      }
+    }
+    const v = op.g === 1 ? this.feed * this.sp.s / 60 : RAPID * Math.max(rapidPct, 3) / 100;   // mm/s
+    const total = Math.hypot((op.tx - op.sx) / 2000, (op.tz - op.sz) / 1000);
+    const done = Math.hypot((this.mx - op.sx) / 2000, (this.mz - op.sz) / 1000);
+    const rest = total - done;
+    if (rest <= 1e-6) { op.done = true; return 0; }
+    const go = Math.min(rest, v * budget);
+    const n = Math.max(1, Math.ceil(go / 0.01));
+    for (let i = 1; i <= n; i++) {
+      const f = total < 1e-9 ? 1 : Math.min(1, (done + go * i / n) / total);
+      const nx = Math.round(op.sx + (op.tx - op.sx) * f), nz = Math.round(op.sz + (op.tz - op.sz) * f);
+      if (!this.stepTo(nx, nz, op.g !== 1)) return null;
+    }
+    if (go >= rest - 1e-9) { this.mx = op.tx; this.mz = op.tz; op.done = true; if (op.g !== 1) this.cutting = false; }
+    return go / v;
+  }
+  /** 프로그램 운전으로 한 걸음 (공작물·척과 부딪힘 검사, 깎기) */
+  stepTo(nx, nz, rapid) {
+    if (nx < LIM.x0 || nx > LIM.x1 || nz > LIM.z1) return this.progAlarm('이동 한계(오버트래블)입니다. 좌표를 확인하세요'), false;
+    const p = this.tipOf(this.tool, nx, nz);
+    if (p) {
+      if (p.z + capLeft(p.kind) < this.zc + 0.5 && p.r < CHUCK_R) { this.mx = nx; this.mz = nz; this.crash('공구가 척(조)에 부딪혔습니다!'); return false; }
+      const res = clip(this.prof, p.z, p.r, p.kind);
+      if (res.area > AREA_EPS) {
+        this.mx = nx; this.mz = nz;
+        if (rapid) { this.crash('G00(급속 이송)으로 공작물에 부딪혔습니다! 깎을 때는 G01 로 천천히'); return false; }
+        if (!this.sp.dir) { this.crash('주축이 멈춘 상태에서 공구가 공작물에 닿았습니다 (충돌)!'); return false; }
+        this.prof = res.prof; this.cutting = true; this.chips++;
+        return true;
+      }
+      this.cutting = false;
+    }
+    this.mx = nx; this.mz = nz;
+    return true;
+  }
+  endRun() {
+    const R = this.run;
+    this.run = null; this.cutting = false;
+    this.ev.push({ type: 'runEnd', lines: R.lines, moved: R.moved });
+    this.say('info', R.moved ? 'MDI 프로그램 실행 완료' : this.sp.dir ? `실행 완료: 주축 ${this.sp.s} rpm ${this.sp.dir > 0 ? '정회전(CW)' : '역회전(CCW)'}` : '실행 완료');
   }
 
   // ---------- 핸들 이동 (클릭 수 ±n, 1클릭 = 배율 µm, X 는 지름)

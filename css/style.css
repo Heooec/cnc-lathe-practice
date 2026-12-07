@@ -655,6 +655,8 @@ main.op-app:focus-visible { outline: none; }
 .op-hud { position: absolute; left: 10px; top: 10px; display: flex; flex-wrap: wrap; gap: 6px; max-width: calc(100% - 190px); pointer-events: none; }
 .op-hud span { padding: 3px 10px; border-radius: var(--pill); background: color-mix(in srgb, var(--panel) 88%, transparent); border: 1px solid var(--line); font-size: .78rem; white-space: nowrap; }
 .op-hud .spin { color: var(--ok); }
+.op-hud .op-runhud { border-color: var(--brand); background: color-mix(in srgb, var(--brand-2) 70%, var(--panel)); font-family: var(--mono); }
+.op-gres { margin: 0 0 6px; font-size: .9rem; }
 .op-loupe { position: absolute; right: 10px; top: 10px; width: 160px; height: 160px; border-radius: 50%; overflow: hidden; border: 3px solid var(--brand); background: var(--sim-bg); box-shadow: var(--shadow); pointer-events: none; }
 .op-loupe svg { width: 100%; height: 100%; display: block; }
 .op-loupe em { position: absolute; top: 8px; left: 0; right: 0; text-align: center; font: 700 .66rem var(--font); font-style: normal; color: var(--brand); }
@@ -704,6 +706,7 @@ main.op-app:focus-visible { outline: none; }
 .op-lall p { margin: 0; display: flex; justify-content: space-between; }
 .op-lall b { font-weight: 600; }
 .op-lp { margin: 0; font: inherit; white-space: pre-wrap; }
+.op-lp mark { background: #ffe14d; color: #1a1a1a; border-radius: 2px; padding: 0 2px; }
 .op-lnote { margin: 4px 0; font: 12px var(--font); color: #1532a8; }
 .op-lt { width: 100%; border-collapse: collapse; font-size: 11px; line-height: 1.22; }
 .op-lt th { background: #e3ebf7; color: #1532a8; font-weight: 600; border: 1px solid #c3cfe0; padding: 0 4px; text-align: center; }
