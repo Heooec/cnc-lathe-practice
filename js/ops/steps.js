@@ -68,7 +68,7 @@ function stepZTouch(id, label, side2) {
       { t: '핸들 Z(−) 로 끝면에 살짝 터치 — 칩이 날 때까지', hint: (m) => hndHint(m, 'Z', true),
         ok: (m, E) => E.some((e) => e.type === 'touch' && e.axis === 'Z' && e.dir < 0 && e.tool === 3) },
       { t: 'POS → [상대] 화면', hint: posHint, ok: (m) => m.screen === 'POS' && m.posTab !== 'ABS' },
-      { t: '"W" → [오리진]  (W 가 0.000 이 됨)', hint: originHint('W'),
+      { t: '"W" (SHIFT → Z) → [오리진]  (W 가 0.000 이 됨)', hint: originHint('W'),
         ok: (m, E) => { const o = lastEv(E, (e) => e.type === 'origin' && e.axis === 'W'); if (!o) return false; const t = lastEv(E, (e) => e.type === 'touch' && e.axis === 'Z', o.i); return !!t && t.e.mz === o.e.mz; },
         bad: (m, E) => { const o = lastEv(E, (e) => e.type === 'origin' && e.axis === 'W'); return o && !lastEv(E, (e) => e.type === 'touch' && e.axis === 'Z', o.i) ? '터치하기 전에 W 오리진을 했어요. 끝면에 터치한 뒤, Z 를 움직이지 말고 다시 W → [오리진].' : null; } },
     ],
@@ -77,7 +77,7 @@ function stepZTouch(id, label, side2) {
       await moveTip(d, 'X', 40);
       await d.say('Z 축으로 바꿔 끝면에 다가갑니다 (×100 → ×10 → ×1)');
       await touch(d, 'Z');
-      await d.say('칩이 살짝! 터치 완료 → POS → 상대 → W → 오리진');
+      await d.say('칩이 살짝! 터치 완료 → POS → 상대 → SHIFT+Z (W) → 오리진');
       await posOrigin(d, 'W');
     },
   };
@@ -94,7 +94,7 @@ function stepZCut(id, label, side2) {
       { t: 'X(−) 를 내려 끝면을 가운데까지 깎기', hint: (m) => hndHint(m, 'X'), ok: (m, E, S) => m.face() <= S.face() - 0.25 },
       { t: 'X(+) 로 공구 빼기 (Z 는 그대로)', hint: (m) => hndHint(m, 'X'),
         ok: (m, E, S) => m.face() <= S.face() - 0.25 && m.tip().r > m.maxR() + 0.2 },
-      { t: '"W" → [오리진]  (깎은 끝면이 W 0)', hint: originHint('W'),
+      { t: '"W" (SHIFT → Z) → [오리진]  (깎은 끝면이 W 0)', hint: originHint('W'),
         ok: (m, E) => E.some((e) => e.type === 'origin' && e.axis === 'W' && Math.abs(e.before + 300) <= 5 && Math.abs(e.face * 1000 - e.mz) <= 3),
         bad: (m, E) => { const o = lastEv(E, (e) => e.type === 'origin' && e.axis === 'W'); if (!o) return null; if (Math.abs(o.e.face * 1000 - o.e.mz) > 3) return '날끝이 깎은 끝면 위치가 아닐 때 오리진을 했어요. 끝면을 다 깎은 그 Z 에서 W → [오리진] 하세요.'; if (Math.abs(o.e.before + 300) > 5) return `W 가 −0.300 이 아니었어요 (${f3(o.e.before)}). [이 단계 처음부터] 로 다시 해 보세요.`; return null; } },
     ],
@@ -107,7 +107,7 @@ function stepZCut(id, label, side2) {
       await moveTip(d, 'X', -1);
       await d.say('X 를 올려 공구를 빼고 (Z 는 그대로)');
       await moveTip(d, 'X', 54);
-      await d.say('POS → 상대 → W → 오리진');
+      await d.say('POS → 상대 → SHIFT+Z (W) → 오리진');
       await posOrigin(d, 'W');
     },
   };
@@ -123,7 +123,7 @@ function stepXTouch(id, label, side2) {
       { t: '핸들 X(−) 로 외경에 살짝 터치', hint: (m) => hndHint(m, 'X', true),
         ok: (m, E) => E.some((e) => e.type === 'touch' && e.axis === 'X' && e.dir < 0 && e.tool === 3) },
       { t: 'POS → [상대] 화면', hint: posHint, ok: (m) => m.screen === 'POS' && m.posTab !== 'ABS' },
-      { t: '"U" → [오리진]  (U 가 0.000 이 됨)', hint: originHint('U'),
+      { t: '"U" (SHIFT → X) → [오리진]  (U 가 0.000 이 됨)', hint: originHint('U'),
         ok: (m, E) => { const o = lastEv(E, (e) => e.type === 'origin' && e.axis === 'U'); if (!o) return false; const t = lastEv(E, (e) => e.type === 'touch' && e.axis === 'X', o.i); return !!t && t.e.mx === o.e.mx; },
         bad: (m, E) => { const o = lastEv(E, (e) => e.type === 'origin' && e.axis === 'U'); return o && !lastEv(E, (e) => e.type === 'touch' && e.axis === 'X', o.i) ? '외경에 터치하기 전에 U 오리진을 했어요. 터치한 뒤 X 를 움직이지 말고 다시 U → [오리진].' : null; } },
     ],
@@ -132,7 +132,7 @@ function stepXTouch(id, label, side2) {
       await moveBy(d, 'Z', Math.round((d.m.face() - 4) * 1000) - d.m.mz);
       await d.say('X 를 내려 외경에 터치 (×100 → ×10 → ×1)');
       await touch(d, 'X');
-      await d.say('터치 완료 → POS → 상대 → U → 오리진');
+      await d.say('터치 완료 → POS → 상대 → SHIFT+X (U) → 오리진');
       await posOrigin(d, 'U');
     },
   };
@@ -149,7 +149,7 @@ function stepXCut(id, label, side2) {
         ok: (m) => { const c = m.cutOD(); return !!c && c.len >= 5 && Math.abs(c.r * 2000 - (m.rel.x0 - 300)) <= 3; } },
       { t: 'Z(+) 로 빼기 (X 는 그대로)', hint: (m) => hndHint(m, 'Z'),
         ok: (m) => { const c = m.cutOD(); return !!c && c.len >= 5 && m.tip().z > m.face() + 0.5; } },
-      { t: '"U" → [오리진]  (깎은 지름이 U 0)', hint: originHint('U'),
+      { t: '"U" (SHIFT → X) → [오리진]  (깎은 지름이 U 0)', hint: originHint('U'),
         ok: (m, E) => E.some((e) => e.type === 'origin' && e.axis === 'U' && Math.abs(e.before + 300) <= 5 && e.cut && e.cut.len >= 5 && Math.abs(e.cut.r * 2000 - e.mx) <= 3),
         bad: (m, E) => { const o = lastEv(E, (e) => e.type === 'origin' && e.axis === 'U'); if (!o) return null; if (!o.e.cut || o.e.cut.len < 5) return '외경을 5 mm 이상 깎은 뒤에 U 오리진을 하세요.'; if (Math.abs(o.e.cut.r * 2000 - o.e.mx) > 3) return '깎은 지름과 날끝 X 가 달라요. 깎은 뒤 X 를 움직이지 말고 U → [오리진].'; return null; } },
     ],
@@ -162,7 +162,7 @@ function stepXCut(id, label, side2) {
       await d.jog('Z', 100, -100);
       await d.say('Z 를 오른쪽으로 빼고 (X 는 그대로)');
       await d.jog('Z', 100, 100);
-      await d.say('POS → 상대 → U → 오리진');
+      await d.say('POS → 상대 → SHIFT+X (U) → 오리진');
       await posOrigin(d, 'U');
     },
   };
